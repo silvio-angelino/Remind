@@ -1,0 +1,29 @@
+{
+  "project_info": {
+    "project_number": "287783666969",
+    "project_id": "remind-7a5da",
+    "storage_bucket": "remind-7a5da.firebasestorage.app"
+  },
+  "client": [
+    {
+      "client_info": {
+        "mobilesdk_app_id": "1:287783666969:android:ae365cf203df9f4f43f188",
+        "android_client_info": {
+          "package_name": "com.silvioangelino.remind"
+        }
+      },
+      "oauth_client": [],
+      "api_key": [
+        {
+          "current_key": "AIzaSyClmE21sNS739miR6FwRRBFI7RPOpuazws"
+        }
+      ],
+      "services": {
+        "appinvite_service": {
+          "other_platform_oauth_client": []
+        }
+      }
+    }
+  ],
+  "configuration_version": "1"
+}

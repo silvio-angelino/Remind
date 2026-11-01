@@ -1,0 +1,41 @@
+name: remind
+description: Remind - incarichi e promemoria della congregazione.
+publish_to: 'none'
+version: 1.0.0+1
+
+environment:
+  sdk: '>=3.8.0 <4.0.0'
+
+dependencies:
+  flutter:
+    sdk: flutter
+  cupertino_icons: ^1.0.8
+  supabase_flutter: ^2.18.0
+  flutter_localizations:
+    sdk: flutter
+  shared_preferences: ^2.5.6
+  flutter_local_notifications: ^22.3.1
+  timezone: ^0.11.1
+  url_launcher: ^6.3.2
+  flutter_timezone: ^5.1.1
+  firebase_core: ^4.15.0
+  firebase_messaging: ^16.7.0
+
+dev_dependencies:
+  flutter_test:
+    sdk: flutter
+  flutter_lints: ^6.0.0
+  flutter_launcher_icons: ^0.14.4
+
+flutter:
+  uses-material-design: true
+
+flutter_launcher_icons:
+  android: true
+  ios: true
+  image_path: "assets/icon/Icona_calendario_bianca_su_viola-removebg-preview.png"
+  image_path_ios: "assets/icon/remind_ios_app_icon_1024.png"
+  remove_alpha_ios: true
+  background_color_ios: "#705789"
+  adaptive_icon_background: "#705789"
+  adaptive_icon_foreground: "assets/icon/Icona_calendario_bianca_su_viola-removebg-preview.png"
