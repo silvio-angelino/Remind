@@ -1,35 +1,46 @@
-# IMPORTANTE — QA v19.1
+# Remind
 
-**Correzione della struttura distribuita con v19**: ripristinati i file di progetto Android/iOS mancanti nel precedente ZIP. Prima di eseguire Flutter, leggi `qa/ISTRUZIONI_RISOLUZIONE_FLUTTER.md` e usa una cartella **fuori da Downloads**. I test Flutter non sono stati eseguiti in questo ambiente.
+**Assignment & Schedule Management App**
 
-# Remind 1.0 - progetto sorgente QA v19
+Remind is a mobile application developed with Flutter to simplify the management of scheduled assignments, personal events, availability, and reminders.
 
-**Stato: versione di pre-collaudo, non distribuita su Supabase.** Preparata dalla copia ZIP originale e dal parser `padlet-sync` v18 corretto.
+The project focuses on providing a clear, accessible, and intuitive experience for organizing commitments within a community.
 
-## Cosa cambia in v19
+## Features
 
-- `supabase/functions/padlet-sync/index.ts`: parser originale ottobre (48 assegnazioni nel test), aggiornamento gruppi tramite nuova **RPC transazionale** (evita cancellazioni parziali), verifica dei PDF con zero incarichi e controllo dei duplicati **senza eliminarli automaticamente**.
-- `supabase/functions/push-reminder/index.ts`: blocca i ritentativi di notifiche quando l'esito Firebase è incerto; priorità alla regola “al massimo una notifica per incarico/opzione/dispositivo”.
-- `lib/screens/admin_padlet_sync_screen.dart`: lo stato `partial`, i PDF illeggibili e i duplicati vengono visualizzati come problemi, non come successo.
-- `lib/models/assignment.dart`: conferma per tutti gli incarichi tranne pulizie (già incluso nella precedente copia QA).
-- `qa/`: test automatici, SQL di verifica, funzione SQL per gruppi atomici e guida per Windows.
+- **Assignment Management** — View scheduled assignments and access their details.
+- **Calendar & Personal Events** — Organize commitments through a calendar-based interface.
+- **Availability Management** — Manage periods of unavailability.
+- **Personalized Reminders** — Configure optional notifications for upcoming assignments.
+- **Account Management** — Authentication and user profile functionality.
+- **Administrative Tools** — Dedicated interfaces for managing selected administrative activities.
+- **Light & Dark Themes** — Support for different visual preferences.
 
-## Per proseguire
+## Tech Stack
 
-Leggi **`qa/PROCEDURA_DEPLOY_V19.md` PRIMA di modificare Supabase**. L'ordine è importante: controllare lo schema, preparare la RPC dei gruppi, solo dopo distribuire il nuovo TypeScript. Non cancellare incarichi.
+| Technology | Purpose |
+|---|---|
+| Flutter & Dart | Cross-platform application development |
+| Supabase | Backend integration and data management |
+| Firebase | Cloud messaging and notification infrastructure |
+| Material Design | Interface components and visual design |
 
-Per verificare tutto il possibile sul proprio PC Windows con Flutter installato:
+## Project Structure
 
-```powershell
-powershell -ExecutionPolicy Bypass -File .\qa\VERIFICA_COMPLETA_WINDOWS.ps1
-```
+- `lib/` — Application source code, screens, models, services, and state management.
+- `assets/` — Application icons and visual resources.
+- `android/` — Android-specific configuration.
+- `ios/` — iOS-specific configuration.
+- `test/` — Flutter tests.
 
-Per eseguire soltanto i test QA JavaScript:
+## Development Status
 
-```powershell
-cd qa
-npm install
-npm test
-```
+Remind is an evolving personal software project. Features and integrations are subject to further testing and refinement.
 
-La relazione `qa/RELAZIONE_COLLAUDO.md` indica i test **effettivamente eseguiti** e i blocchi ancora aperti. **I test locali non certificano il funzionamento su Supabase/Padlet reale**. Il progetto può richiedere la ripresa di file privati di firma o di configurazione dalla copia originale.
+Some backend components and internal QA resources are maintained separately and are not included in this repository.
+
+## Author
+
+**Silvio Angelino**
+
+Computer Science Student | Flutter Development | UX/UI Design
