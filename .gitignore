@@ -55,6 +55,14 @@ app.*.map.json
 key.properties
 *service-account*.json
 *service_account*.json
+*serviceAccount*.json
+*firebase-adminsdk*.json
+remind-7a5da-*.json
+*.p8
+
+# Built app packages
+*.apk
+*.aab
 
 # Local configurations
 android/local.properties
@@ -66,3 +74,7 @@ supabase/.temp/
 # Temporarily excluded pending security review
 /qa/
 /supabase/
+# App firmata da consegnare
+/consegna/
+# Foto delle schermate prima e dopo
+/confronto/

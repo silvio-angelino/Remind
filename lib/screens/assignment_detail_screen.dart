@@ -1,38 +1,28 @@
+import 'dart:math' as math;
+
 import 'package:flutter/material.dart';
 import '../models/assignment.dart';
 import '../state/app_state.dart';
 import '../theme/app_colors.dart';
+import '../utils/date_labels.dart';
+import '../widgets/assignment_answer.dart';
+import '../widgets/role_subtitle.dart';
 import '../widgets/common.dart';
+import '../widgets/month_calendar.dart';
+
 bool _isDarkTheme(BuildContext context) =>
     Theme.of(context).brightness == Brightness.dark;
 Color _pageBackground(BuildContext context) =>
     Theme.of(context).scaffoldBackgroundColor;
 Color _surfaceColor(BuildContext context) =>
     _isDarkTheme(context) ? AppColors.surface : Colors.white;
-Color _surfaceAltColor(BuildContext context) =>
-    _isDarkTheme(context) ? AppColors.surfaceAlt : const Color(0xFFF3EFF5);
-Color _selectedSurfaceColor(BuildContext context) =>
-    _isDarkTheme(context) ? const Color(0xFF302A36) : const Color(0xFFF0E8F4);
-Color _assistantSurfaceColor(BuildContext context) =>
-    _isDarkTheme(context) ? const Color(0xFF342B3A) : const Color(0xFFF1E8F5);
-Color _roleSurfaceColor(BuildContext context, bool assistant) =>
-    _isDarkTheme(context)
-        ? (assistant ? const Color(0xFF3B3043) : const Color(0xFF2C2930))
-        : (assistant ? const Color(0xFFEDE0F2) : const Color(0xFFF1EDF3));
-Color _iconSurfaceColor(BuildContext context) =>
-    _isDarkTheme(context) ? const Color(0xFF2C2830) : const Color(0xFFF0EAF3);
+
 Color _primaryTextColor(BuildContext context) =>
     _isDarkTheme(context) ? Colors.white : const Color(0xFF241F27);
 Color _secondaryTextColor(BuildContext context) =>
     _isDarkTheme(context) ? AppColors.textSecondary : const Color(0xFF6E6872);
 Color _accentColor(BuildContext context) =>
     _isDarkTheme(context) ? AppColors.lightPurple : AppColors.purple;
-Color _contextTextColor(BuildContext context) =>
-    _isDarkTheme(context) ? const Color(0xFFD9D2DE) : const Color(0xFF4E4652);
-Color _borderColor(BuildContext context, {double darkAlpha = 0.08}) =>
-    _isDarkTheme(context)
-        ? Colors.white.withValues(alpha: darkAlpha)
-        : const Color(0xFFD9CFDE);
 const _months = [
   'gennaio',
   'febbraio',
@@ -62,6 +52,7 @@ String _fullDate(DateTime date) {
       '${_months[date.month - 1]} '
       '${date.year}';
 }
+
 String _periodLabel(Assignment assignment) {
   final end = assignment.endDate;
   if (end == null ||
@@ -70,481 +61,70 @@ String _periodLabel(Assignment assignment) {
           assignment.date.day == end.day)) {
     return _fullDate(assignment.date);
   }
-  if (assignment.date.year == end.year &&
-      assignment.date.month == end.month) {
-    return 'Dal ${assignment.date.day} '
-        'all’${end.day} '
-        '${_months[end.month - 1]} '
-        '${end.year}';
+  // "Dal 21 al 27 dicembre 2026", "Dall’8 al 14 dicembre 2026",
+  // "Dal 28 dicembre al 3 gennaio 2027".
+  final from = fromDayLabel(assignment.date.day);
+  final capitalizedFrom = from[0].toUpperCase() + from.substring(1);
+  if (assignment.date.year == end.year && assignment.date.month == end.month) {
+    return '$capitalizedFrom ${toDayLabel(end.day)} '
+        '${_months[end.month - 1]} ${end.year}';
   }
-  return 'Dal '
-      '${assignment.date.day} '
-      '${_months[assignment.date.month - 1]} '
-      'al '
-      '${end.day} '
-      '${_months[end.month - 1]} '
-      '${end.year}';
+  return '$capitalizedFrom ${_months[assignment.date.month - 1]} '
+      '${toDayLabel(end.day)} ${_months[end.month - 1]} ${end.year}';
 }
+
 class AssignmentDetailScreen extends StatefulWidget {
   final String assignmentId;
-  const AssignmentDetailScreen({
-    super.key,
-    required this.assignmentId,
-  });
+  const AssignmentDetailScreen({super.key, required this.assignmentId});
   @override
-  State<AssignmentDetailScreen> createState() =>
-      _AssignmentDetailScreenState();
+  State<AssignmentDetailScreen> createState() => _AssignmentDetailScreenState();
 }
-class _AssignmentDetailScreenState
-    extends State<AssignmentDetailScreen> {
+
+class _AssignmentDetailScreenState extends State<AssignmentDetailScreen> {
   bool _working = false;
-  Future<void> _confirm(Assignment assignment) async {
+  Future<void> _changeAssignmentDate(Assignment assignment) async {
     if (_working) {
       return;
     }
-    setState(() {
-      _working = true;
-    });
-    try {
-      await AppScope.of(context).updateAssignmentStatus(
-        assignment.id,
-        AssignmentStatus.confirmed,
-      );
-      if (!mounted) {
-        return;
-      }
-      _success('Incarico confermato.');
-    } catch (error) {
-      if (!mounted) {
-        return;
-      }
-      _error(error);
-    } finally {
-      if (mounted) {
-        setState(() {
-          _working = false;
-        });
-      }
-    }
-  }
-  Future<void> _setUnavailable(Assignment assignment) async {
-    if (_working) {
-      return;
-    }
-    final controller = TextEditingController(
-      text: assignment.note ?? '',
-    );
-    final result = await showDialog<bool>(
+
+    final newDate = await showModalBottomSheet<DateTime>(
       context: context,
-      builder: (dialogContext) {
-        return AlertDialog(
-          backgroundColor: _surfaceColor(context),
-          title: const Text(
-            'Non sono disponibile',
-          ),
-          content: Column(
-            mainAxisSize: MainAxisSize.min,
-            crossAxisAlignment: CrossAxisAlignment.start,
-            children: [
-              Text(
-                'Il responsabile verrà informato '
-                'e potrà organizzare una sostituzione.',
-                style: TextStyle(
-                  color: _secondaryTextColor(context),
-                  height: 1.4,
-                ),
-              ),
-              const SizedBox(
-                height: 15,
-              ),
-              TextField(
-                controller: controller,
-                maxLines: 3,
-                decoration: darkFieldDecoration(
-                  hint: 'Nota facoltativa',
-                ),
-              ),
-            ],
-          ),
-          actions: [
-            TextButton(
-              onPressed: () {
-                Navigator.pop(
-                  dialogContext,
-                  false,
-                );
-              },
-              child: const Text(
-                'Annulla',
-              ),
-            ),
-            FilledButton(
-              onPressed: () {
-                Navigator.pop(
-                  dialogContext,
-                  true,
-                );
-              },
-              style: FilledButton.styleFrom(
-                backgroundColor: AppColors.buttonPurple,
-              ),
-              child: const Text(
-                'Conferma',
-              ),
-            ),
-          ],
-        );
-      },
-    );
-    if (result != true || !mounted) {
-      controller.dispose();
-      return;
-    }
-    setState(() {
-      _working = true;
-    });
-    try {
-      await AppScope.of(context).updateAssignmentStatus(
-        assignment.id,
-        AssignmentStatus.unavailable,
-        note: controller.text.trim(),
-      );
-      if (!mounted) {
-        return;
-      }
-      _success('Disponibilità aggiornata.');
-    } catch (error) {
-      if (!mounted) {
-        return;
-      }
-      _error(error);
-    } finally {
-      controller.dispose();
-      if (mounted) {
-        setState(() {
-          _working = false;
-        });
-      }
-    }
-  }
-  Future<void> _reset(Assignment assignment) async {
-    if (_working) {
-      return;
-    }
-    setState(() {
-      _working = true;
-    });
-    try {
-      await AppScope.of(context).updateAssignmentStatus(
-        assignment.id,
-        AssignmentStatus.pending,
-      );
-      if (!mounted) {
-        return;
-      }
-      _success(
-        'La risposta è tornata su “Da confermare”.',
-      );
-    } catch (error) {
-      if (!mounted) {
-        return;
-      }
-      _error(error);
-    } finally {
-      if (mounted) {
-        setState(() {
-          _working = false;
-        });
-      }
-    }
-  }
-  Future<void> _changeAvailability(
-    Assignment assignment,
-  ) async {
-    final action = await showModalBottomSheet<_AvailabilityAction>(
-      context: context,
-      backgroundColor: _surfaceColor(context),
+      isScrollControlled: true,
       showDragHandle: true,
-      builder: (sheetContext) {
-        return SafeArea(
-          child: Padding(
-            padding: const EdgeInsets.fromLTRB(
-              18,
-              0,
-              18,
-              22,
-            ),
-            child: Column(
-              mainAxisSize: MainAxisSize.min,
-              crossAxisAlignment: CrossAxisAlignment.start,
-              children: [
-                const Text(
-                  'Modifica disponibilità',
-                  style: TextStyle(
-                    fontSize: 20,
-                    fontWeight: FontWeight.w800,
-                  ),
-                ),
-                const SizedBox(
-                  height: 8,
-                ),
-                Text(
-                  'Scegli la risposta da associare '
-                  'a questo incarico.',
-                  style: TextStyle(
-                    fontSize: 13,
-                    color: _secondaryTextColor(context),
-                  ),
-                ),
-                const SizedBox(
-                  height: 10,
-                ),
-                // SONO DISPONIBILE
-                ListTile(
-                  selected:
-                      assignment.status ==
-                      AssignmentStatus.confirmed,
-                  selectedTileColor: _selectedSurfaceColor(sheetContext),
-                  shape: RoundedRectangleBorder(
-                    borderRadius: BorderRadius.circular(
-                      14,
-                    ),
-                  ),
-                  contentPadding:
-                      const EdgeInsets.symmetric(
-                    horizontal: 8,
-                  ),
-                  leading: const _ActionIcon(
-                    icon: Icons.check_rounded,
-                    color: AppColors.confirmed,
-                  ),
-                  title: const Text(
-                    'Sono disponibile',
-                  ),
-                  trailing:
-                      assignment.status ==
-                          AssignmentStatus.confirmed
-                      ? Icon(
-                          Icons.check_circle_rounded,
-                          color: _accentColor(context),
-                          size: 20,
-                        )
-                      : null,
-                  onTap: () {
-                    Navigator.pop(
-                      sheetContext,
-                      _AvailabilityAction.confirm,
-                    );
-                  },
-                ),
-                // NON SONO DISPONIBILE
-                ListTile(
-                  selected:
-                      assignment.status ==
-                      AssignmentStatus.unavailable,
-                  selectedTileColor: _selectedSurfaceColor(sheetContext),
-                  shape: RoundedRectangleBorder(
-                    borderRadius: BorderRadius.circular(
-                      14,
-                    ),
-                  ),
-                  contentPadding:
-                      const EdgeInsets.symmetric(
-                    horizontal: 8,
-                  ),
-                  leading: const _ActionIcon(
-                    icon: Icons.close_rounded,
-                    color: AppColors.unavailable,
-                  ),
-                  title: const Text(
-                    'Non sono disponibile',
-                  ),
-                  trailing:
-                      assignment.status ==
-                          AssignmentStatus.unavailable
-                      ? Icon(
-                          Icons.check_circle_rounded,
-                          color: _accentColor(context),
-                          size: 20,
-                        )
-                      : null,
-                  onTap: () {
-                    Navigator.pop(
-                      sheetContext,
-                      _AvailabilityAction.unavailable,
-                    );
-                  },
-                ),
-                // TORNA A DA CONFERMARE
-                ListTile(
-                  selected:
-                      assignment.status ==
-                      AssignmentStatus.pending,
-                  selectedTileColor: _selectedSurfaceColor(sheetContext),
-                  shape: RoundedRectangleBorder(
-                    borderRadius: BorderRadius.circular(
-                      14,
-                    ),
-                  ),
-                  contentPadding:
-                      const EdgeInsets.symmetric(
-                    horizontal: 8,
-                  ),
-                  leading: _ActionIcon(
-                    icon: Icons.schedule_rounded,
-                    color: _accentColor(context),
-                  ),
-                  title: const Text(
-                    'Torna a “Da confermare”',
-                  ),
-                  trailing:
-                      assignment.status ==
-                          AssignmentStatus.pending
-                      ? Icon(
-                          Icons.check_circle_rounded,
-                          color: _accentColor(context),
-                          size: 20,
-                        )
-                      : null,
-                  onTap: () {
-                    Navigator.pop(
-                      sheetContext,
-                      _AvailabilityAction.reset,
-                    );
-                  },
-                ),
-              ],
-            ),
-          ),
-        );
-      },
-    );
-    if (!mounted || action == null) {
-      return;
-    }
-    switch (action) {
-      case _AvailabilityAction.confirm:
-        await _confirm(assignment);
-        break;
-      case _AvailabilityAction.unavailable:
-        await _setUnavailable(assignment);
-        break;
-      case _AvailabilityAction.reset:
-        await _reset(assignment);
-        break;
-    }
-  }
-  Future<void> _changeAssignmentDate(
-    Assignment assignment,
-  ) async {
-    if (_working) {
-      return;
-    }
-    final now = DateTime.now();
-    final today = DateTime(
-      now.year,
-      now.month,
-      now.day,
-    );
-    final currentDate = DateTime(
-      assignment.date.year,
-      assignment.date.month,
-      assignment.date.day,
-    );
-    final firstDate = currentDate.isBefore(today)
-        ? currentDate
-        : today;
-    final lastYear = currentDate.year > today.year + 5
-        ? currentDate.year
-        : today.year + 5;
-    final lastDate = DateTime(
-      lastYear,
-      12,
-      31,
-    );
-    final selectedDate = await showDatePicker(
-      context: context,
-      initialDate: currentDate,
-      firstDate: firstDate,
-      lastDate: lastDate,
-      locale: const Locale('it', 'IT'),
-      helpText: 'Nuova data dell’incarico',
-      cancelText: 'Annulla',
-      confirmText: 'Seleziona',
-    );
-    if (!mounted || selectedDate == null) {
-      return;
-    }
-    final normalizedSelectedDate = DateTime(
-      selectedDate.year,
-      selectedDate.month,
-      selectedDate.day,
-    );
-    if (normalizedSelectedDate == currentDate) {
-      return;
-    }
-    final confirmed = await showDialog<bool>(
-      context: context,
-      builder: (dialogContext) => AlertDialog(
-        backgroundColor: _surfaceColor(dialogContext),
-        title: const Text(
-          'Conferma nuova data',
-        ),
-        content: Text(
-          'L’incarico verrà spostato da ${_fullDate(currentDate)} '
-          'a ${_fullDate(normalizedSelectedDate)}. '
-          'La nuova data sarà mostrata nella Home e nel Calendario.',
-          style: TextStyle(
-            color: _secondaryTextColor(dialogContext),
-            height: 1.4,
-          ),
-        ),
-        actions: [
-          TextButton(
-            onPressed: () => Navigator.pop(
-              dialogContext,
-              false,
-            ),
-            child: const Text(
-              'Annulla',
-            ),
-          ),
-          FilledButton(
-            onPressed: () => Navigator.pop(
-              dialogContext,
-              true,
-            ),
-            style: FilledButton.styleFrom(
-              backgroundColor: AppColors.buttonPurple,
-            ),
-            child: const Text(
-              'Conferma',
-            ),
-          ),
-        ],
+      backgroundColor: _surfaceColor(context),
+      shape: const RoundedRectangleBorder(
+        borderRadius: BorderRadius.vertical(top: Radius.circular(22)),
       ),
+      builder: (_) => _SwapDateSheet(assignment: assignment),
     );
-    if (!mounted || confirmed != true) {
+
+    if (!mounted || newDate == null) {
       return;
     }
+
     setState(() {
       _working = true;
     });
+
     try {
-      await AppScope.of(context).updateAssignmentDate(
-        assignment.id,
-        normalizedSelectedDate,
-      );
+      final state = AppScope.of(context);
+      await state.updateAssignmentDate(assignment.id, newDate);
+
       if (!mounted) {
         return;
       }
+
+      final moved = state.assignmentById(assignment.id) ?? assignment;
       _success(
-        'Data dell’incarico aggiornata.',
+        assignment.isMultiDay
+            ? 'Fatto: ora l’incarico è nella ${_inlineWeek(moved.date)}.'
+            : 'Fatto: ora l’incarico è ${_inlineDate(moved.date)}.',
       );
     } catch (error) {
       if (!mounted) {
         return;
       }
+
       _error(error);
     } finally {
       if (mounted) {
@@ -554,514 +134,350 @@ class _AssignmentDetailScreenState
       }
     }
   }
+
   void _success(String message) {
-    ScaffoldMessenger.of(context).showSnackBar(
-      SnackBar(
-        content: Text(
-          message,
-        ),
-      ),
-    );
+    ScaffoldMessenger.of(
+      context,
+    ).showSnackBar(SnackBar(content: Text(message)));
   }
+
   void _error(Object error) {
     showFriendlyErrorSnackBar(
       context,
       error,
-      fallback:
-          'Non è stato possibile completare l’operazione. Riprova.',
+      fallback: 'Non è stato possibile completare l’operazione. Riprova.',
     );
   }
+
   @override
   Widget build(BuildContext context) {
     final state = AppScope.of(context);
-    final assignment = state.assignmentById(
-      widget.assignmentId,
-    );
+    final assignment = state.assignmentById(widget.assignmentId);
     if (assignment == null) {
-      return Scaffold(
+      return HeaderPage(
         backgroundColor: _pageBackground(context),
-        appBar: AppBar(
-          backgroundColor: AppColors.purple,
-          foregroundColor: Colors.white,
-          title: const Text(
-            'Dettaglio incarico',
-          ),
-        ),
+        title: 'Dettaglio incarico',
         body: Center(
           child: Padding(
-            padding: EdgeInsets.all(
-              24,
-            ),
+            padding: EdgeInsets.all(24),
             child: Text(
               'Questo incarico non è più disponibile.',
-              style: TextStyle(
-                color: _secondaryTextColor(context),
-              ),
+              style: TextStyle(color: _secondaryTextColor(context)),
             ),
           ),
         ),
       );
     }
     final showAdvanceBanner =
-        assignment.requiresConfirmation &&
         assignment.status == AssignmentStatus.pending &&
-        assignment.date
-                .difference(
-                  DateTime.now(),
-                )
-                .inDays >
-            7;
+        daysUntil(assignment.date, DateTime.now()) > 7;
     return Scaffold(
       backgroundColor: _pageBackground(context),
-      appBar: AppBar(
-        backgroundColor: AppColors.purple,
-        foregroundColor: Colors.white,
-        elevation: 0,
-        title: const Text(
-          'Dettaglio incarico',
-          style: TextStyle(
-            fontWeight: FontWeight.w700,
+
+      body: HeaderSafeArea(
+        child: HeaderScrollView(
+          header: PageHeader(
+            title: 'Dettaglio incarico',
+            onBack: () => Navigator.of(context).pop(),
           ),
-        ),
-      ),
-      body: SafeArea(
-        top: false,
-        child: SingleChildScrollView(
-          padding: const EdgeInsets.fromLTRB(
-            22,
-            22,
-            22,
-            28,
-          ),
-          child: Column(
-            crossAxisAlignment: CrossAxisAlignment.start,
-            children: [
-              if (showAdvanceBanner) ...[
+          body: Padding(
+            padding: const EdgeInsets.fromLTRB(22, 22, 22, 28),
+            child: Column(
+              crossAxisAlignment: CrossAxisAlignment.start,
+              children: [
                 AppCard(
-                  padding: EdgeInsets.all(
-                    14,
-                  ),
-                  child: Row(
-                    crossAxisAlignment:
-                        CrossAxisAlignment.start,
+                  child: Column(
+                    crossAxisAlignment: CrossAxisAlignment.start,
                     children: [
-                      Icon(
-                        Icons.info_outline_rounded,
-                        size: 19,
-                        color: _accentColor(context),
+                      _WhenHeader(assignment: assignment),
+                      const SizedBox(height: 14),
+                      HeadingText(
+                        assignment.displayTitle,
+                        style: const TextStyle(
+                          fontSize: 25,
+                          height: 1.15,
+                          fontWeight: FontWeight.w700,
+                          letterSpacing: -0.3,
+                        ),
                       ),
-                      SizedBox(
-                        width: 10,
+                      if (assignment.displaySubtitle
+                          case final String subtitle) ...[
+                        const SizedBox(height: 7),
+                        RoleSubtitle(assignment: assignment, text: subtitle),
+                      ],
+                      const SizedBox(height: 22),
+                      // Quando e dove, poi che cosa preparare e con chi:
+                      // ogni riga compare solo se ha qualcosa da dire.
+                      for (final (index, row) in _detailRows(
+                        assignment,
+                      ).indexed) ...[
+                        if (index > 0) const SizedBox(height: 17),
+                        row,
+                      ],
+                      if (_otherCommitments(context, assignment)
+                          case final others?) ...[
+                        const SizedBox(height: 17),
+                        _DetailRow(
+                          icon: Icons.event_note_outlined,
+                          label: others.label,
+                          value: others.value,
+                        ),
+                      ],
+                    ],
+                  ),
+                ),
+                const SizedBox(height: 16),
+                if (!assignment.requiresConfirmation)
+                  const _CleaningInformationCard()
+                else ...[
+                  // Un incarico passato conserva la risposta data, ma non
+                  // si può più rispondere né spostarlo.
+                  if (!assignment.isOver ||
+                      assignment.status != AssignmentStatus.pending)
+                    _AvailabilityCard(assignment: assignment),
+                  if (!assignment.isOver) ...[
+                    const SizedBox(height: 20),
+                    AssignmentAnswerButtons(assignment: assignment),
+                    if (showAdvanceBanner) ...[
+                      const SizedBox(height: 10),
+                      const FootnoteText(
+                        'Puoi confermare già da ora: potrai cambiare la risposta in seguito.',
+                        textAlign: TextAlign.center,
                       ),
-                      Expanded(
-                        child: Text(
-                          'Puoi confermare questo incarico già da ora. '
-                          'La disponibilità potrà essere modificata in seguito.',
+                    ],
+                    const SizedBox(height: 24),
+                    Center(
+                      child: TextButton.icon(
+                        onPressed: _working
+                            ? null
+                            : () => _changeAssignmentDate(assignment),
+                        style: TextButton.styleFrom(
+                          foregroundColor: _secondaryTextColor(context),
+                          padding: const EdgeInsets.symmetric(
+                            horizontal: 12,
+                            vertical: 8,
+                          ),
+                        ),
+                        icon: const Icon(Icons.swap_horiz_rounded, size: 18),
+                        label: const Text(
+                          'Hai scambiato questo incarico?',
                           style: TextStyle(
                             fontSize: 13,
-                            height: 1.45,
-                            color:
-                                _secondaryTextColor(context),
+                            fontWeight: FontWeight.w600,
                           ),
                         ),
                       ),
-                    ],
-                  ),
-                ),
-                const SizedBox(
-                  height: 16,
-                ),
-              ],
-              AppCard(
-                child: Column(
-                  crossAxisAlignment:
-                      CrossAxisAlignment.start,
-                  children: [
-                    _RoleHeader(
-                      assignment: assignment,
                     ),
-                    const SizedBox(
-                      height: 14,
-                    ),
-                    Text(
-                      assignment.displayTitle,
-                      style: const TextStyle(
-                        fontSize: 25,
-                        height: 1.15,
-                        fontWeight: FontWeight.w800,
-                      ),
-                    ),
-                    if (assignment.displaySubtitle !=
-                        null) ...[
-                      const SizedBox(
-                        height: 7,
-                      ),
-                      Text(
-                        assignment.displaySubtitle!,
-                        style: TextStyle(
-                          fontSize: 15,
-                          height: 1.35,
-                          color:
-                              _secondaryTextColor(context),
-                        ),
-                      ),
-                    ],
-                    if (assignment.roleContextText !=
-                        null) ...[
-                      const SizedBox(
-                        height: 14,
-                      ),
-                      _RoleContext(
-                        assignment: assignment,
-                      ),
-                    ],
-                    const SizedBox(
-                      height: 22,
-                    ),
-                    _DetailRow(
-                      icon: Icons.calendar_month_outlined,
-                      label:
-                          assignment.endDate == null
-                          ? 'Data'
-                          : 'Periodo',
-                      value: _periodLabel(
-                        assignment,
-                      ),
-                    ),
-                    if (assignment.time.isNotEmpty) ...[
-                      const SizedBox(
-                        height: 17,
-                      ),
-                      _DetailRow(
-                        icon: Icons.schedule_outlined,
-                        label: 'Ora',
-                        value: assignment.time,
-                      ),
-                    ],
-                    if (assignment.location != null) ...[
-                      const SizedBox(
-                        height: 17,
-                      ),
-                      _DetailRow(
-                        icon:
-                            Icons.location_on_outlined,
-                        label: 'Luogo',
-                        value: assignment.location!,
-                      ),
-                    ],
-                    if (assignment.durationMinutes >
-                        0) ...[
-                      const SizedBox(
-                        height: 17,
-                      ),
-                      _DetailRow(
-                        icon: Icons.timer_outlined,
-                        label: 'Durata',
-                        value:
-                            '${assignment.durationMinutes} min',
-                      ),
-                    ],
-                    if (!assignment.isAssistant &&
-                        assignment.assistantName !=
-                            null) ...[
-                      const SizedBox(
-                        height: 17,
-                      ),
-                      _DetailRow(
-                        icon:
-                            Icons.people_outline_rounded,
-                        label: 'Assistente',
-                        value:
-                            assignment.assistantName!,
-                      ),
-                    ],
                   ],
-                ),
-              ),
-              const SizedBox(
-                height: 16,
-              ),
-              if (!assignment.requiresConfirmation)
-                const _CleaningInformationCard()
-              else ...[
-                _AvailabilityCard(
-                  assignment: assignment,
-                ),
-                const SizedBox(
-                  height: 20,
-                ),
-                if (assignment.status ==
-                    AssignmentStatus.pending)
-                  Row(
-                    children: [
-                      Expanded(
-                        child: FilledButton.icon(
-                          onPressed: _working
-                              ? null
-                              : () {
-                                  _confirm(
-                                    assignment,
-                                  );
-                                },
-                          style: FilledButton.styleFrom(
-                            backgroundColor:
-                                AppColors.buttonPurple,
-                            foregroundColor:
-                                Colors.white,
-                            minimumSize:
-                                const Size.fromHeight(
-                              52,
-                            ),
-                            shape:
-                                RoundedRectangleBorder(
-                              borderRadius:
-                                  BorderRadius.circular(
-                                16,
-                              ),
-                            ),
-                          ),
-                          icon: _working
-                              ? const SizedBox(
-                                  width: 17,
-                                  height: 17,
-                                  child:
-                                      CircularProgressIndicator(
-                                    strokeWidth: 2,
-                                    color: Colors.white,
-                                  ),
-                                )
-                              : const Icon(
-                                  Icons.check_rounded,
-                                ),
-                          label: const Text(
-                            'Conferma',
-                            style: TextStyle(
-                              fontWeight:
-                                  FontWeight.w700,
-                            ),
-                          ),
-                        ),
-                      ),
-                      const SizedBox(
-                        width: 10,
-                      ),
-                      Expanded(
-                        child: OutlinedButton.icon(
-                          onPressed: _working
-                              ? null
-                              : () {
-                                  _setUnavailable(
-                                    assignment,
-                                  );
-                                },
-                          style:
-                              OutlinedButton.styleFrom(
-                            foregroundColor:
-                                _primaryTextColor(context),
-                            backgroundColor:
-                                _surfaceColor(context),
-                            minimumSize:
-                                const Size.fromHeight(
-                              52,
-                            ),
-                            side: BorderSide(
-                              color: _isDarkTheme(context)
-                                  ? _borderColor(
-                                      context,
-                                      darkAlpha: 0.14,
-                                    )
-                                  : const Color(0xFFCDBFD4),
-                              width: _isDarkTheme(context) ? 1 : 1.2,
-                            ),
-                            shape:
-                                RoundedRectangleBorder(
-                              borderRadius:
-                                  BorderRadius.circular(
-                                16,
-                              ),
-                            ),
-                          ),
-                          icon: const Icon(
-                            Icons.close_rounded,
-                          ),
-                          label: const Text(
-                            'Non posso',
-                          ),
-                        ),
-                      ),
-                    ],
-                  )
-                else
-                  SizedBox(
-                    width: double.infinity,
-                    height: 52,
-                    child: OutlinedButton.icon(
-                      onPressed: _working
-                          ? null
-                          : () {
-                              _changeAvailability(
-                                assignment,
-                              );
-                            },
-                      style:
-                          OutlinedButton.styleFrom(
-                        foregroundColor: _accentColor(context),
-                        backgroundColor: _surfaceColor(context),
-                        side: BorderSide(
-                          color: _accentColor(context).withValues(alpha: 0.35),
-                        ),
-                        shape:
-                            RoundedRectangleBorder(
-                          borderRadius:
-                              BorderRadius.circular(
-                            16,
-                          ),
-                        ),
-                      ),
-                      icon: const Icon(
-                        Icons.tune_rounded,
-                      ),
-                      label: const Text(
-                        'Modifica disponibilità',
-                        style: TextStyle(
-                          fontWeight:
-                              FontWeight.w700,
-                        ),
-                      ),
-                    ),
-                  ),
-                const SizedBox(
-                  height: 24,
-                ),
-                Center(
-                  child: TextButton.icon(
-                    onPressed: _working
-                        ? null
-                        : () => _changeAssignmentDate(
-                              assignment,
-                            ),
-                    style: TextButton.styleFrom(
-                      foregroundColor: _secondaryTextColor(context),
-                      padding: const EdgeInsets.symmetric(
-                        horizontal: 12,
-                        vertical: 8,
-                      ),
-                    ),
-                    icon: const Icon(
-                      Icons.swap_horiz_rounded,
-                      size: 18,
-                    ),
-                    label: const Text(
-                      'Hai scambiato questo incarico?',
-                      style: TextStyle(
-                        fontSize: 13,
-                        fontWeight: FontWeight.w600,
-                      ),
-                    ),
-                  ),
-                ),
+                ],
               ],
-            ],
-          ),
-        ),
-      ),
-    );
-  }
-}
-enum _AvailabilityAction {
-  confirm,
-  unavailable,
-  reset,
-}
-class _RoleHeader extends StatelessWidget {
-  final Assignment assignment;
-  const _RoleHeader({
-    required this.assignment,
-  });
-  @override
-  Widget build(BuildContext context) {
-    return Container(
-      padding: const EdgeInsets.symmetric(
-        horizontal: 10,
-        vertical: 6,
-      ),
-      decoration: BoxDecoration(
-        color: _roleSurfaceColor(context, assignment.isAssistant),
-        borderRadius: BorderRadius.circular(
-          999,
-        ),
-      ),
-      child: Text(
-        assignment.roleLabel,
-        style: TextStyle(
-          color: _accentColor(context),
-          fontSize: 10,
-          fontWeight: FontWeight.w800,
-          letterSpacing: 0.7,
-        ),
-      ),
-    );
-  }
-}
-class _RoleContext extends StatelessWidget {
-  final Assignment assignment;
-  const _RoleContext({
-    required this.assignment,
-  });
-  @override
-  Widget build(BuildContext context) {
-    return Container(
-      width: double.infinity,
-      padding: const EdgeInsets.all(
-        12,
-      ),
-      decoration: BoxDecoration(
-        color: assignment.isAssistant
-            ? _assistantSurfaceColor(context)
-            : _surfaceAltColor(context),
-        borderRadius: BorderRadius.circular(
-          14,
-        ),
-        border: Border.all(
-          color: assignment.isAssistant
-              ? _accentColor(context).withValues(alpha: 0.18)
-              : _borderColor(context, darkAlpha: 0.06),
-        ),
-      ),
-      child: Row(
-        crossAxisAlignment: CrossAxisAlignment.start,
-        children: [
-          Icon(
-            assignment.isAssistant
-                ? Icons.people_alt_outlined
-                : Icons.person_outline_rounded,
-            size: 19,
-            color: _accentColor(context),
-          ),
-          const SizedBox(
-            width: 10,
-          ),
-          Expanded(
-            child: Text(
-              assignment.roleContextText!,
-              style: TextStyle(
-                fontSize: 13,
-                height: 1.35,
-                color: _contextTextColor(context),
-                fontWeight: FontWeight.w600,
-              ),
             ),
           ),
-        ],
+        ),
       ),
     );
   }
 }
+
+/// "sabato 5 dicembre", da usare dentro una frase.
+String _inlineDate(DateTime date) {
+  return '${_weekdays[date.weekday - 1].toLowerCase()} '
+      '${date.day} ${_months[date.month - 1]}';
+}
+
+/// "settimana del 21 dicembre", da usare dentro una frase: come nella
+/// scheda dell'incarico, la settimana si chiama con il suo primo giorno.
+String _inlineWeek(DateTime start) =>
+    'settimana ${ofDayLabel(start.day)} ${_months[start.month - 1]}';
+
+/// Pannello per spostare un incarico scambiato: una frase che dice
+/// cosa fare, la data attuale, il calendario e un solo pulsante che
+/// dice esattamente cosa succederà. I servizi di tutta la settimana
+/// (usciere, microfoni, audio e video) si spostano di settimana.
+class _SwapDateSheet extends StatefulWidget {
+  final Assignment assignment;
+
+  const _SwapDateSheet({required this.assignment});
+
+  @override
+  State<_SwapDateSheet> createState() => _SwapDateSheetState();
+}
+
+class _SwapDateSheetState extends State<_SwapDateSheet> {
+  late final DateTime _current = DateTime(
+    widget.assignment.date.year,
+    widget.assignment.date.month,
+    widget.assignment.date.day,
+  );
+
+  late DateTime _selected = _current;
+
+  bool get _week => widget.assignment.isMultiDay;
+
+  /// Il primo giorno dell'incarico spostato: per i servizi della
+  /// settimana è sempre il lunedì, qualunque giorno si tocchi.
+  DateTime get _newStart => widget.assignment.startFor(_selected);
+
+  bool get _changed => _newStart != _current;
+
+  @override
+  Widget build(BuildContext context) {
+    final now = DateTime.now();
+    final today = DateTime(now.year, now.month, now.day);
+    final firstDate = _current.isBefore(today) ? _current : today;
+    final lastDate = DateTime(math.max(_current.year, today.year + 2), 12, 31);
+    final accent = _accentColor(context);
+    final movedFrom = widget.assignment.movedFrom;
+
+    return SafeArea(
+      top: false,
+      child: SingleChildScrollView(
+        padding: const EdgeInsets.fromLTRB(22, 0, 22, 18),
+        child: Column(
+          mainAxisSize: MainAxisSize.min,
+          crossAxisAlignment: CrossAxisAlignment.start,
+          children: [
+            Text(
+              'Hai scambiato l’incarico?',
+              style: TextStyle(
+                fontSize: 21,
+                fontWeight: FontWeight.w700,
+                color: _primaryTextColor(context),
+              ),
+            ),
+            const SizedBox(height: 6),
+            Text(
+              _week
+                  ? 'Tocca un giorno della settimana in cui lo svolgerai: Home, Calendario e promemoria si aggiornano da soli.'
+                  : 'Tocca il giorno in cui lo svolgerai: Home, Calendario e promemoria si aggiornano da soli.',
+              style: TextStyle(
+                fontSize: 15,
+                height: 1.4,
+                color: _secondaryTextColor(context),
+              ),
+            ),
+            const SizedBox(height: 14),
+            Row(
+              children: [
+                Icon(Icons.event_outlined, size: 18, color: accent),
+                const SizedBox(width: 8),
+                Expanded(
+                  child: Text(
+                    _week
+                        ? 'Ora è la ${_inlineWeek(_current)}'
+                        : 'Ora è ${_inlineDate(_current)}',
+                    style: TextStyle(
+                      fontSize: 14.5,
+                      fontWeight: FontWeight.w600,
+                      color: _primaryTextColor(context),
+                    ),
+                  ),
+                ),
+              ],
+            ),
+            const SizedBox(height: 12),
+            MonthCalendarPicker(
+              initialDate: _current,
+              firstDate: firstDate,
+              lastDate: lastDate,
+              onChanged: (date) {
+                setState(() {
+                  _selected = DateTime(date.year, date.month, date.day);
+                });
+              },
+            ),
+            const SizedBox(height: 14),
+            IgnorePointer(
+              ignoring: !_changed,
+              child: AnimatedOpacity(
+                duration: const Duration(milliseconds: 160),
+                opacity: _changed ? 1 : 0.45,
+                child: PrimaryButton(
+                  text: !_changed
+                      ? (_week
+                            ? 'Scegli la nuova settimana'
+                            : 'Scegli il nuovo giorno')
+                      : _week
+                      ? 'Sposta alla ${_inlineWeek(_newStart)}'
+                      : 'Sposta a ${_inlineDate(_selected)}',
+                  onPressed: () => Navigator.of(context).pop(_selected),
+                ),
+              ),
+            ),
+            // Lo scambio è saltato, o era uno sbaglio: torna al giorno
+            // scritto nel programma.
+            if (movedFrom != null) ...[
+              const SizedBox(height: 4),
+              Center(
+                child: TextButton(
+                  onPressed: () => Navigator.of(context).pop(movedFrom),
+                  style: TextButton.styleFrom(foregroundColor: accent),
+                  child: Text(
+                    _week
+                        ? 'Rimetti alla ${_inlineWeek(movedFrom)}'
+                        : 'Rimetti a ${_inlineDate(movedFrom)}',
+                    textAlign: TextAlign.center,
+                    style: const TextStyle(
+                      fontSize: 15,
+                      fontWeight: FontWeight.w600,
+                    ),
+                  ),
+                ),
+              ),
+            ],
+            const SizedBox(height: 4),
+            Center(
+              child: TextButton(
+                onPressed: () => Navigator.of(context).pop(),
+                style: TextButton.styleFrom(foregroundColor: accent),
+                child: const Text(
+                  'Annulla',
+                  style: TextStyle(fontSize: 15, fontWeight: FontWeight.w600),
+                ),
+              ),
+            ),
+          ],
+        ),
+      ),
+    );
+  }
+}
+
+/// In alto nella scheda: quando (oggi, domani, tra 3 giorni, in
+/// corso per le pulizie), al posto di un'etichetta generica.
+class _WhenHeader extends StatelessWidget {
+  final Assignment assignment;
+
+  const _WhenHeader({required this.assignment});
+
+  @override
+  Widget build(BuildContext context) {
+    final now = DateTime.now();
+    final today = DateTime(now.year, now.month, now.day);
+    final start = DateTime(
+      assignment.date.year,
+      assignment.date.month,
+      assignment.date.day,
+    );
+    final end = assignment.endDate;
+    final last = end == null ? start : DateTime(end.year, end.month, end.day);
+    final ongoing =
+        last.isAfter(start) && !today.isBefore(start) && !today.isAfter(last);
+
+    return Text(
+      ongoing ? 'In corso' : relativeDayLabel(assignment.date, now),
+      style: TextStyle(
+        color: _accentColor(context),
+        fontSize: 14,
+        fontWeight: FontWeight.w600,
+      ),
+    );
+  }
+}
+
 class _AvailabilityCard extends StatelessWidget {
   final Assignment assignment;
-  const _AvailabilityCard({
-    required this.assignment,
-  });
+  const _AvailabilityCard({required this.assignment});
   @override
   Widget build(BuildContext context) {
     late final String statusText;
@@ -1075,43 +491,34 @@ class _AvailabilityCard extends StatelessWidget {
         break;
       case AssignmentStatus.confirmed:
         statusText = 'Disponibilità confermata';
-        statusColor = AppColors.confirmed;
-        statusIcon =
-            Icons.check_circle_outline_rounded;
+        statusColor = _isDarkTheme(context)
+            ? AppColors.confirmed
+            : AppColors.purple;
+        statusIcon = Icons.check_circle_outline_rounded;
         break;
       case AssignmentStatus.unavailable:
         statusText = 'Non disponibile';
-        statusColor = AppColors.unavailable;
+        statusColor = _isDarkTheme(context)
+            ? const Color(0xFFA6A6AC)
+            : const Color(0xFF5B5560);
         statusIcon = Icons.cancel_outlined;
         break;
     }
     final hasNote =
-        assignment.note != null &&
-        assignment.note!.trim().isNotEmpty;
+        assignment.note != null && assignment.note!.trim().isNotEmpty;
     return AppCard(
       child: Column(
         crossAxisAlignment: CrossAxisAlignment.start,
         children: [
           Text(
             'Disponibilità',
-            style: TextStyle(
-              fontSize: 13,
-              color: _secondaryTextColor(context),
-            ),
+            style: TextStyle(fontSize: 13, color: _secondaryTextColor(context)),
           ),
-          const SizedBox(
-            height: 10,
-          ),
+          const SizedBox(height: 10),
           Row(
             children: [
-              Icon(
-                statusIcon,
-                size: 20,
-                color: statusColor,
-              ),
-              const SizedBox(
-                width: 9,
-              ),
+              Icon(statusIcon, size: 20, color: statusColor),
+              const SizedBox(width: 9),
               Expanded(
                 child: Text(
                   statusText,
@@ -1124,30 +531,14 @@ class _AvailabilityCard extends StatelessWidget {
               ),
             ],
           ),
-          if (assignment.status ==
-                  AssignmentStatus.unavailable &&
-              hasNote) ...[
-            const SizedBox(
-              height: 14,
-            ),
-            Container(
-              width: double.infinity,
-              padding: const EdgeInsets.all(
-                12,
-              ),
-              decoration: BoxDecoration(
-                color: _surfaceAltColor(context),
-                borderRadius: BorderRadius.circular(
-                  13,
-                ),
-              ),
-              child: Text(
-                assignment.note!.trim(),
-                style: TextStyle(
-                  fontSize: 13,
-                  height: 1.4,
-                  color: _secondaryTextColor(context),
-                ),
+          if (assignment.status == AssignmentStatus.unavailable && hasNote) ...[
+            const SizedBox(height: 14),
+            Text(
+              assignment.note!.trim(),
+              style: TextStyle(
+                fontSize: 13,
+                height: 1.4,
+                color: _secondaryTextColor(context),
               ),
             ),
           ],
@@ -1156,6 +547,7 @@ class _AvailabilityCard extends StatelessWidget {
     );
   }
 }
+
 class _CleaningInformationCard extends StatelessWidget {
   const _CleaningInformationCard();
   @override
@@ -1164,30 +556,20 @@ class _CleaningInformationCard extends StatelessWidget {
       child: Row(
         crossAxisAlignment: CrossAxisAlignment.start,
         children: [
-          Icon(
-            Icons.cleaning_services_outlined,
-            color: _accentColor(context),
-          ),
-          SizedBox(
-            width: 12,
-          ),
+          Icon(Icons.cleaning_services_outlined, color: _accentColor(context)),
+          SizedBox(width: 12),
           Expanded(
             child: Column(
               crossAxisAlignment: CrossAxisAlignment.start,
               children: [
                 Text(
                   'Conferma non richiesta',
-                  style: TextStyle(
-                    fontSize: 15,
-                    fontWeight: FontWeight.w700,
-                  ),
+                  style: TextStyle(fontSize: 15, fontWeight: FontWeight.w700),
                 ),
-                SizedBox(
-                  height: 5,
-                ),
+                SizedBox(height: 5),
                 Text(
                   'Questo impegno riguarda l’intero gruppo di servizio. '
-                  'Resta visibile per tutta la settimana indicata',
+                  'Resta visibile per tutta la settimana indicata.',
                   style: TextStyle(
                     fontSize: 13,
                     height: 1.4,
@@ -1202,92 +584,163 @@ class _CleaningInformationCard extends StatelessWidget {
     );
   }
 }
+
+/// Le righe del dettaglio: quando, dove, che cosa preparare, con chi.
+List<Widget> _detailRows(Assignment assignment) {
+  final time = _timeValue(assignment);
+  // Per la testimonianza pubblica il luogo è già sotto il titolo.
+  final place = assignment.isPublicWitnessing
+      ? null
+      : assignment.meaningfulLocation;
+  return [
+    _DetailRow(
+      icon: Icons.calendar_today_outlined,
+      label: assignment.endDate == null ? 'Data' : 'Periodo',
+      value: _periodLabel(assignment),
+    ),
+    if (assignment.isWeeklyDuty)
+      const _DetailRow(
+        icon: Icons.event_repeat_outlined,
+        label: 'Quando',
+        value: 'A ogni adunanza della settimana',
+      ),
+    if (time != null)
+      _DetailRow(
+        icon: Icons.schedule_outlined,
+        label: time.contains('–') ? 'Orario' : 'Inizio',
+        value: time,
+      ),
+    if (assignment.showsDuration)
+      _DetailRow(
+        icon: Icons.timer_outlined,
+        label: 'Durata',
+        value: '${assignment.durationMinutes} min',
+      ),
+    if (place != null)
+      _DetailRow(
+        icon: assignment.isOnline
+            ? Icons.videocam_outlined
+            : Icons.location_on_outlined,
+        label: assignment.isOnline ? 'Collegamento' : 'Luogo',
+        value: place,
+      ),
+    if (assignment.talkTheme case final String theme)
+      _DetailRow(
+        icon: Icons.mic_none_rounded,
+        label: 'Discorso pubblico',
+        value: '«$theme»',
+      ),
+    if (assignment.speaker case final String speaker)
+      _DetailRow(
+        icon: Icons.person_outline_rounded,
+        label: 'Oratore',
+        value: speaker,
+      ),
+    if (assignment.companions case final String companions)
+      _DetailRow(
+        icon: Icons.people_alt_outlined,
+        label: 'Insieme a',
+        value: companions,
+      ),
+    if (assignment.expositors case final String expositors)
+      _DetailRow(
+        icon: Icons.storefront_outlined,
+        label: 'Espositori',
+        value: expositors,
+      ),
+    // L'assistente delle parti in coppia è già nel riquadro del ruolo.
+    // Nemmeno chi avvia Zoom nel servizio di campo: è sotto il titolo.
+    if (!assignment.isAssistant &&
+        !assignment.hasPartnerRole &&
+        assignment.kind != AssignmentKind.fieldService &&
+        (assignment.assistantName?.trim().isNotEmpty ?? false))
+      _DetailRow(
+        icon: Icons.people_outline_rounded,
+        label: 'Assistente',
+        value: assignment.assistantName!.trim(),
+      ),
+  ];
+}
+
+/// Ora di inizio; per i turni (testimonianza pubblica) dalle... alle...
+String? _timeValue(Assignment assignment) {
+  final time = assignment.timeRange;
+  return time.isEmpty ? null : time;
+}
+
+/// Gli altri impegni degli stessi giorni, con l'etichetta giusta.
+({String label, String value})? _otherCommitments(
+  BuildContext context,
+  Assignment assignment,
+) {
+  final others = AppScope.of(context).otherCommitmentsFor(assignment);
+  if (others.isEmpty) {
+    return null;
+  }
+  final end = assignment.endDate;
+  final week =
+      end != null &&
+      (end.year != assignment.date.year ||
+          end.month != assignment.date.month ||
+          end.day != assignment.date.day);
+  return (
+    label: week ? 'La stessa settimana' : 'Lo stesso giorno',
+    value: others.join(', '),
+  );
+}
+
 class _DetailRow extends StatelessWidget {
   final IconData icon;
   final String label;
   final String value;
+
   const _DetailRow({
     required this.icon,
     required this.label,
     required this.value,
   });
+
   @override
   Widget build(BuildContext context) {
-    return Row(
-      crossAxisAlignment: CrossAxisAlignment.start,
-      children: [
-        Container(
-          width: 38,
-          height: 38,
-          decoration: BoxDecoration(
-            color: _iconSurfaceColor(context),
-            borderRadius: BorderRadius.circular(
-              12,
+    return Semantics(
+      label: '$label: $value',
+      excludeSemantics: true,
+      child: Row(
+        crossAxisAlignment: CrossAxisAlignment.start,
+        children: [
+          Padding(
+            padding: const EdgeInsets.only(top: 2),
+            child: SizedBox(
+              width: 26,
+              child: Icon(icon, size: 22, color: _accentColor(context)),
             ),
           ),
-          child: Icon(
-            icon,
-            size: 19,
-            color: _accentColor(context),
-          ),
-        ),
-        const SizedBox(
-          width: 12,
-        ),
-        Expanded(
-          child: Column(
-            crossAxisAlignment:
-                CrossAxisAlignment.start,
-            children: [
-              Text(
-                label,
-                style: TextStyle(
-                  fontSize: 11,
-                  color: _secondaryTextColor(context),
+          const SizedBox(width: 14),
+          Expanded(
+            child: Column(
+              crossAxisAlignment: CrossAxisAlignment.start,
+              children: [
+                Text(
+                  label,
+                  style: TextStyle(
+                    fontSize: 13,
+                    color: _secondaryTextColor(context),
+                  ),
                 ),
-              ),
-              const SizedBox(
-                height: 3,
-              ),
-              Text(
-                value,
-                style: const TextStyle(
-                  fontSize: 15,
-                  height: 1.35,
-                  fontWeight: FontWeight.w600,
+                const SizedBox(height: 2),
+                Text(
+                  value,
+                  style: TextStyle(
+                    fontSize: 16,
+                    height: 1.3,
+                    fontWeight: FontWeight.w500,
+                    color: _primaryTextColor(context),
+                  ),
                 ),
-              ),
-            ],
+              ],
+            ),
           ),
-        ),
-      ],
-    );
-  }
-}
-class _ActionIcon extends StatelessWidget {
-  final IconData icon;
-  final Color color;
-  const _ActionIcon({
-    required this.icon,
-    required this.color,
-  });
-  @override
-  Widget build(BuildContext context) {
-    return Container(
-      width: 38,
-      height: 38,
-      decoration: BoxDecoration(
-        color: color.withValues(
-          alpha: 0.10,
-        ),
-        borderRadius: BorderRadius.circular(
-          12,
-        ),
-      ),
-      child: Icon(
-        icon,
-        size: 20,
-        color: color,
+        ],
       ),
     );
   }

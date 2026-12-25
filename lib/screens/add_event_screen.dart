@@ -1,36 +1,15 @@
 import 'package:flutter/material.dart';
 
-
-
 import '../models/personal_event.dart';
-
 import '../state/app_state.dart';
-
-import '../theme/app_colors.dart';
-
 import '../widgets/common.dart';
-
+import '../widgets/month_calendar.dart';
 
 bool _isDarkTheme(BuildContext context) =>
     Theme.of(context).brightness == Brightness.dark;
 
-Color _pageBackground(BuildContext context) =>
-    Theme.of(context).scaffoldBackgroundColor;
-
-Color _surfaceColor(BuildContext context) =>
-    _isDarkTheme(context) ? AppColors.surface : Colors.white;
-
-Color _secondaryTextColor(BuildContext context) =>
-    _isDarkTheme(context) ? AppColors.textSecondary : const Color(0xFF6C6570);
-
-Color _accentColor(BuildContext context) =>
-    _isDarkTheme(context) ? AppColors.lightPurple : AppColors.purple;
-
 Color _errorSurfaceColor(BuildContext context) =>
     _isDarkTheme(context) ? const Color(0xFF382A30) : const Color(0xFFFCEFF2);
-
-Color _errorBorderColor(BuildContext context) =>
-    _isDarkTheme(context) ? const Color(0xFF8C4D5D) : const Color(0xFFD6A6B0);
 
 Color _errorTextColor(BuildContext context) =>
     _isDarkTheme(context) ? const Color(0xFFE5B8C0) : const Color(0xFF8D3D4C);
@@ -38,1101 +17,317 @@ Color _errorTextColor(BuildContext context) =>
 Color _errorIconColor(BuildContext context) =>
     _isDarkTheme(context) ? const Color(0xFFD98B9A) : const Color(0xFFB75364);
 
-
-
 const _months = [
-
   'gennaio',
-
   'febbraio',
-
   'marzo',
-
   'aprile',
-
   'maggio',
-
   'giugno',
-
   'luglio',
-
   'agosto',
-
   'settembre',
-
   'ottobre',
-
   'novembre',
-
   'dicembre',
-
 ];
 
+String _dateText(DateTime date) =>
+    '${date.day} ${_months[date.month - 1]} ${date.year}';
 
+/// "Mai" è il valore salvato; a schermo si legge "Non si ripete".
+String _repetitionLabel(String repetition) =>
+    repetition == 'Mai' ? 'Non si ripete' : repetition;
 
-String _dateText(
+// ==========================================================
+// NUOVO IMPEGNO
+//
+// Stessa intestazione delle altre pagine. Sotto: nome e nota, poi
+// giorno e ripetizione come righe (si toccano per cambiarli) e il
+// pulsante per salvare.
+// ==========================================================
 
-  DateTime date,
-
-) {
-
-  return '${date.day} '
-
-      '${_months[date.month - 1]} '
-
-      '${date.year}';
-
-}
-
-
-
-class AddEventScreen
-
-    extends StatefulWidget {
-
+class AddEventScreen extends StatefulWidget {
   final DateTime initialDate;
 
-
-
-  const AddEventScreen({
-
-    super.key,
-
-    required this.initialDate,
-
-  });
-
-
+  const AddEventScreen({super.key, required this.initialDate});
 
   @override
-
-  State<AddEventScreen>
-
-      createState() =>
-
-          _AddEventScreenState();
-
+  State<AddEventScreen> createState() => _AddEventScreenState();
 }
 
+class _AddEventScreenState extends State<AddEventScreen> {
+  final TextEditingController _name = TextEditingController();
+  final TextEditingController _note = TextEditingController();
 
-
-class _AddEventScreenState
-
-    extends State<AddEventScreen> {
-
-  final TextEditingController _name =
-
-      TextEditingController();
-
-
-
-  final TextEditingController
-
-      _assignment =
-
-      TextEditingController();
-
-
-
-  late DateTime _date;
-
-
-
-  String _repetition =
-
-      'Mai';
-
-
-
-  bool _nameError =
-
-      false;
-
-
-
-  bool _saving =
-
-      false;
-
-
-
+  late DateTime _date = widget.initialDate;
+  String _repetition = 'Mai';
+  bool _nameError = false;
+  bool _saving = false;
   String? _error;
 
-
-
   static const _repeatOptions = [
-
     'Mai',
-
     'Ogni giorno',
-
     'Ogni settimana',
-
     'Ogni 2 settimane',
-
     'Ogni mese',
-
     'Ogni anno',
-
   ];
 
-
-
   @override
-
-  void initState() {
-
-    super.initState();
-
-
-
-    _date =
-
-        widget.initialDate;
-
-  }
-
-
-
-  @override
-
   void dispose() {
-
     _name.dispose();
-
-    _assignment.dispose();
-
-
-
+    _note.dispose();
     super.dispose();
-
   }
-
-
 
   Future<void> _pickDate() async {
-
-    final result =
-
-        await showDatePicker(
-
-      context: context,
-
-      initialDate:
-
-          _date,
-
-      firstDate:
-
-          DateTime(
-
-        2020,
-
-      ),
-
-      lastDate:
-
-          DateTime(
-
-        2100,
-
-      ),
-
-      helpText:
-
-          'Scegli il giorno',
-
-      cancelText:
-
-          'Annulla',
-
-      confirmText:
-
-          'Seleziona',
-
+    closeKeyboard();
+    final result = await pickDateFromCalendar(
+      context,
+      initialDate: _date,
+      firstDate: DateTime(2020),
+      lastDate: DateTime(2100),
     );
-
-
-
-    if (result == null ||
-
-        !mounted) {
-
+    if (result == null || !mounted) {
       return;
-
     }
-
-
-
-    setState(
-
-      () {
-
-        _date =
-
-            result;
-
-      },
-
-    );
-
+    setState(() => _date = result);
   }
 
-
+  Future<void> _pickRepetition() async {
+    closeKeyboard();
+    final choice = await showModalBottomSheet<String>(
+      context: context,
+      backgroundColor: cardSurfaceColor(context),
+      showDragHandle: true,
+      isScrollControlled: true,
+      builder: (sheetContext) =>
+          _RepetitionSheet(options: _repeatOptions, selected: _repetition),
+    );
+    if (choice == null || !mounted) {
+      return;
+    }
+    setState(() => _repetition = choice);
+  }
 
   Future<void> _save() async {
-
     if (_saving) {
-
       return;
-
     }
+    closeKeyboard();
 
-
-
-    FocusScope.of(
-
-      context,
-
-    ).unfocus();
-
-
-
-    final name =
-
-        _name.text
-
-            .trim();
-
-
-
-    setState(
-
-      () {
-
-        _nameError =
-
-            name.isEmpty;
-
-
-
-        _error =
-
-            null;
-
-      },
-
-    );
-
-
-
+    final name = _name.text.trim();
+    setState(() {
+      _nameError = name.isEmpty;
+      _error = null;
+    });
     if (_nameError) {
-
       return;
-
     }
 
-
-
-    setState(
-
-      () {
-
-        _saving =
-
-            true;
-
-      },
-
-    );
-
-
+    setState(() => _saving = true);
 
     try {
-
-      final state =
-
-          AppScope.of(
-
-        context,
-
-      );
-
-
-
-      await state
-
-          .addPersonalEvent(
-
+      final note = _note.text.trim();
+      await AppScope.of(context).addPersonalEvent(
         PersonalEvent(
-
-          // L'id vero viene creato
-
-          // da Supabase.
-
+          // L'id vero viene creato da Supabase.
           id: '',
-
-          name:
-
-              name,
-
-          assignment:
-
-              _assignment
-
-                      .text
-
-                      .trim()
-
-                      .isEmpty
-
-                  ? null
-
-                  : _assignment
-
-                      .text
-
-                      .trim(),
-
-          date:
-
-              _date,
-
-          repetition:
-
-              _repetition,
-
+          name: name,
+          assignment: note.isEmpty ? null : note,
+          date: _date,
+          repetition: _repetition,
         ),
-
       );
-
-
-
       if (!mounted) {
-
         return;
-
       }
-
-
-
-      Navigator.of(
-
-        context,
-
-      ).pop(
-
-        true,
-
-      );
-
+      // Se nel frattempo si è tornati indietro, non si chiude altro.
+      if (ModalRoute.of(context)?.isCurrent == true) {
+        Navigator.of(context).pop(true);
+      }
     } catch (error) {
-
       if (!mounted) {
-
         return;
-
       }
-
-
-
-      setState(
-
-        () {
-
-          _saving =
-
-              false;
-
-
-
-          _error = friendlyErrorMessage(
-            error,
-            fallback:
-                'Non è stato possibile salvare l’impegno. Riprova.',
-          );
-
-        },
-
-      );
-
+      setState(() {
+        _saving = false;
+        _error = friendlyErrorMessage(
+          error,
+          fallback: 'Non è stato possibile salvare l’impegno. Riprova.',
+        );
+      });
     }
-
   }
-
-
 
   @override
-
-  Widget build(
-
-    BuildContext context,
-
-  ) {
-
-    return Scaffold(
-
-      backgroundColor:
-
-          _pageBackground(context),
-
-      appBar: AppBar(
-
-        backgroundColor:
-
-            AppColors.purple,
-
-        foregroundColor:
-
-            Colors.white,
-
-        leadingWidth:
-
-            88,
-
-        leading:
-
-            TextButton(
-
-          onPressed:
-
-              _saving
-
-                  ? null
-
-                  : () {
-
-                      Navigator.pop(
-
-                        context,
-
-                      );
-
-                    },
-
-          child:
-
-              const Text(
-
-            'Annulla',
-
-            style:
-
-                TextStyle(
-
-              color:
-
-                  Colors.white,
-
+  Widget build(BuildContext context) {
+    return HeaderPage(
+      title: 'Nuovo impegno',
+      subtitle: 'Lo vedi solo tu.',
+      body: SingleChildScrollView(
+        padding: EdgeInsets.fromLTRB(
+          22,
+          24,
+          22,
+          30 + MediaQuery.paddingOf(context).bottom,
+        ),
+        child: Column(
+          crossAxisAlignment: CrossAxisAlignment.stretch,
+          children: [
+            const FieldLabel('Nome dell’impegno'),
+            TextField(
+              controller: _name,
+              enabled: !_saving,
+              textCapitalization: TextCapitalization.sentences,
+              textInputAction: TextInputAction.next,
+              onChanged: (_) {
+                if (_nameError || _error != null) {
+                  setState(() {
+                    _nameError = false;
+                    _error = null;
+                  });
+                }
+              },
+              decoration: darkFieldDecoration(
+                hint: 'Es. Visita dal dentista',
+                error: _nameError,
+              ),
             ),
-
-          ),
-
-        ),
-
-        centerTitle:
-
-            true,
-
-        title:
-
-            const Text(
-
-          'Nuovo impegno',
-
-          style:
-
-              TextStyle(
-
-            fontSize: 17,
-
-            fontWeight:
-
-                FontWeight
-
-                    .w700,
-
-          ),
-
-        ),
-
-        actions: [
-
-          TextButton(
-
-            onPressed:
-
-                _saving
-
-                    ? null
-
-                    : _save,
-
-            child:
-
-                _saving
-
-                    ? const SizedBox(
-
-                        width: 18,
-
-                        height: 18,
-
-                        child:
-
-                            CircularProgressIndicator(
-
-                          strokeWidth:
-
-                              2,
-
-                          color:
-
-                              Colors.white,
-
-                        ),
-
-                      )
-
-                    : const Text(
-
-                        'Salva',
-
-                        style:
-
-                            TextStyle(
-
-                          color:
-
-                              Colors.white,
-
-                          fontWeight:
-
-                              FontWeight
-
-                                  .w700,
-
-                        ),
-
-                      ),
-
-          ),
-
-        ],
-
-      ),
-
-      body: SafeArea(
-
-        top: false,
-
-        child:
-
-            SingleChildScrollView(
-
-          padding:
-
-              const EdgeInsets
-
-                  .fromLTRB(
-
-            22,
-
-            24,
-
-            22,
-
-            30,
-
-          ),
-
-          child: Column(
-
-            crossAxisAlignment:
-
-                CrossAxisAlignment
-
-                    .start,
-
-            children: [
-
-              const FieldLabel(
-
-                'Nome evento',
-
-              ),
-
-
-
-              TextField(
-
-                controller:
-
-                    _name,
-
-                enabled:
-
-                    !_saving,
-
-                textCapitalization:
-
-                    TextCapitalization
-
-                        .sentences,
-
-                onChanged: (_) {
-
-                  if (_nameError ||
-
-                      _error !=
-
-                          null) {
-
-                    setState(
-
-                      () {
-
-                        _nameError =
-
-                            false;
-
-
-
-                        _error =
-
-                            null;
-
-                      },
-
-                    );
-
-                  }
-
-                },
-
-                decoration:
-
-                    darkFieldDecoration(
-
-                  hint:
-
-                      'Nome dell’impegno',
-
-                  error:
-
-                      _nameError,
-
+            if (_nameError) ...[
+              const SizedBox(height: 7),
+              Text(
+                'Inserisci un nome per l’impegno.',
+                style: TextStyle(
+                  fontSize: 13,
+                  color: destructiveColorOf(context),
                 ),
-
               ),
-
-
-
-              if (_nameError) ...[
-
-                const SizedBox(
-
-                  height: 7,
-
-                ),
-
-                const Text(
-
-                  'Inserisci un nome per l’impegno.',
-
-                  style:
-
-                      TextStyle(
-
-                    color:
-
-                        AppColors
-
-                            .lightPurple,
-
-                    fontSize: 12,
-
-                  ),
-
-                ),
-
-              ],
-
-
-
-              const SizedBox(
-
-                height: 18,
-
-              ),
-
-
-
-              const FieldLabel(
-
-                'Incarico da svolgere',
-
-              ),
-
-
-
-              TextField(
-
-                controller:
-
-                    _assignment,
-
-                enabled:
-
-                    !_saving,
-
-                textCapitalization:
-
-                    TextCapitalization
-
-                        .sentences,
-
-                decoration:
-
-                    darkFieldDecoration(
-
-                  hint:
-
-                      'Facoltativo',
-
-                ),
-
-              ),
-
-
-
-              const SizedBox(
-
-                height: 20,
-
-              ),
-
-
-
-              const FieldLabel(
-
-                'Giorno',
-
-              ),
-
-
-
-              AppCard(
-
-                padding:
-
-                    EdgeInsets.zero,
-
-                child:
-
-                    ListTile(
-
-                  enabled:
-
-                      !_saving,
-
-                  onTap:
-
-                      _pickDate,
-
-                  leading:
-                      Icon(
-                    Icons.calendar_month_outlined,
-                    color: _accentColor(context),
-                  ),
-
-                  title:
-
-                      Text(
-
-                    _dateText(
-
-                      _date,
-
-                    ),
-
-                  ),
-
-                  trailing:
-                      Icon(
-                    Icons.chevron_right_rounded,
-                    color: _secondaryTextColor(context),
-                  ),
-
-                ),
-
-              ),
-
-
-
-              const SizedBox(
-
-                height: 20,
-
-              ),
-
-
-
-              const FieldLabel(
-
-                'Ripetizione',
-
-              ),
-
-
-
-              AppCard(
-
-                padding:
-
-                    EdgeInsets.zero,
-
-                child:
-
-                    DropdownButtonHideUnderline(
-
-                  child:
-
-                      DropdownButton<
-
-                          String>(
-
-                    value:
-
-                        _repetition,
-
-                    isExpanded:
-
-                        true,
-
-                    padding:
-
-                        const EdgeInsets
-
-                            .symmetric(
-
-                      horizontal:
-
-                          16,
-
-                    ),
-
-                    borderRadius:
-
-                        BorderRadius
-
-                            .circular(
-
-                      16,
-
-                    ),
-
-                    dropdownColor:
-                        _surfaceColor(context),
-
-                    items:
-
-                        _repeatOptions
-
-                            .map(
-
-                      (
-
-                        option,
-
-                      ) {
-
-                        return DropdownMenuItem<
-
-                            String>(
-
-                          value:
-
-                              option,
-
-                          child:
-
-                              Text(
-
-                            option,
-
-                          ),
-
-                        );
-
-                      },
-
-                    ).toList(),
-
-                    onChanged:
-
-                        _saving
-
-                            ? null
-
-                            : (
-
-                                value,
-
-                              ) {
-
-                                if (value ==
-
-                                    null) {
-
-                                  return;
-
-                                }
-
-
-
-                                setState(
-
-                                  () {
-
-                                    _repetition =
-
-                                        value;
-
-                                  },
-
-                                );
-
-                              },
-
-                  ),
-
-                ),
-
-              ),
-
-
-
-              if (_error != null) ...[
-
-                const SizedBox(
-
-                  height: 18,
-
-                ),
-
-
-
-                Container(
-
-                  width:
-
-                      double.infinity,
-
-                  padding:
-
-                      const EdgeInsets
-
-                          .all(
-
-                    13,
-
-                  ),
-
-                  decoration:
-
-                      BoxDecoration(
-
-                    color:
-                        _errorSurfaceColor(context),
-
-                    borderRadius:
-
-                        BorderRadius
-
-                            .circular(
-
-                      14,
-
-                    ),
-
-                    border:
-
-                        Border.all(
-
-                      color:
-                          _errorBorderColor(context).withValues(
-                        alpha:
-                            _isDarkTheme(context) ? 0.35 : 0.70,
-                      ),
-
-                    ),
-
-                  ),
-
-                  child: Row(
-
-                    crossAxisAlignment:
-
-                        CrossAxisAlignment
-
-                            .start,
-
-                    children: [
-
-                      Icon(
-                        Icons.error_outline_rounded,
-                        size: 19,
-                        color: _errorIconColor(context),
-                      ),
-
-
-
-                      const SizedBox(
-
-                        width: 10,
-
-                      ),
-
-
-
-                      Expanded(
-
-                        child:
-
-                            Text(
-
-                          _error!,
-
-                          style:
-                              TextStyle(
-                            fontSize: 12.5,
-                            height: 1.4,
-                            color: _errorTextColor(context),
-                          ),
-
-                        ),
-
-                      ),
-
-                    ],
-
-                  ),
-
-                ),
-
-              ],
-
             ],
-
-          ),
-
+            const SizedBox(height: 18),
+            const FieldLabel('Nota'),
+            TextField(
+              controller: _note,
+              enabled: !_saving,
+              textCapitalization: TextCapitalization.sentences,
+              decoration: darkFieldDecoration(hint: 'Facoltativa'),
+            ),
+            const SizedBox(height: 24),
+            GroupedSection(
+              dividerIndent: GroupedRow.iconIndent,
+              children: [
+                GroupedRow(
+                  icon: Icons.calendar_today_outlined,
+                  title: 'Giorno',
+                  value: _dateText(_date),
+                  onTap: _saving ? null : _pickDate,
+                  showChevron: true,
+                ),
+                GroupedRow(
+                  icon: Icons.repeat_rounded,
+                  title: 'Ripetizione',
+                  value: _repetitionLabel(_repetition),
+                  onTap: _saving ? null : _pickRepetition,
+                  showChevron: true,
+                ),
+              ],
+            ),
+            if (_error != null) ...[
+              const SizedBox(height: 18),
+              Container(
+                padding: const EdgeInsets.all(13),
+                decoration: BoxDecoration(
+                  color: _errorSurfaceColor(context),
+                  borderRadius: BorderRadius.circular(kCardRadius),
+                ),
+                child: Row(
+                  crossAxisAlignment: CrossAxisAlignment.start,
+                  children: [
+                    Icon(
+                      Icons.error_outline_rounded,
+                      size: 19,
+                      color: _errorIconColor(context),
+                    ),
+                    const SizedBox(width: 10),
+                    Expanded(
+                      child: Text(
+                        _error!,
+                        style: TextStyle(
+                          fontSize: 14,
+                          height: 1.4,
+                          color: _errorTextColor(context),
+                        ),
+                      ),
+                    ),
+                  ],
+                ),
+              ),
+            ],
+            const SizedBox(height: 28),
+            PrimaryButton(
+              text: 'Salva impegno',
+              loading: _saving,
+              onPressed: _save,
+            ),
+          ],
         ),
-
       ),
-
     );
-
   }
+}
 
+/// Le ripetizioni possibili, con la spunta su quella scelta.
+class _RepetitionSheet extends StatelessWidget {
+  final List<String> options;
+  final String selected;
+
+  const _RepetitionSheet({required this.options, required this.selected});
+
+  @override
+  Widget build(BuildContext context) {
+    final accent = accentColorOf(context);
+
+    return SafeArea(
+      top: false,
+      child: SingleChildScrollView(
+        padding: const EdgeInsets.fromLTRB(16, 0, 16, 20),
+        child: Column(
+          mainAxisSize: MainAxisSize.min,
+          crossAxisAlignment: CrossAxisAlignment.stretch,
+          children: [
+            Padding(
+              padding: const EdgeInsets.symmetric(horizontal: 6),
+              child: Text(
+                'Ripetizione',
+                style: TextStyle(
+                  fontSize: 21,
+                  fontWeight: FontWeight.w700,
+                  color: primaryTextColorOf(context),
+                ),
+              ),
+            ),
+            const SizedBox(height: 8),
+            GroupedSection(
+              children: [
+                for (final option in options)
+                  Semantics(
+                    selected: option == selected,
+                    child: GroupedRow(
+                      title: _repetitionLabel(option),
+                      showChevron: false,
+                      trailing: option == selected
+                          ? Icon(Icons.check_rounded, size: 22, color: accent)
+                          : null,
+                      onTap: () => Navigator.of(context).pop(option),
+                    ),
+                  ),
+              ],
+            ),
+          ],
+        ),
+      ),
+    );
+  }
 }

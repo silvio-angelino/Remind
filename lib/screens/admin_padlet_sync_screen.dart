@@ -2,947 +2,499 @@ import 'package:flutter/material.dart';
 import 'package:supabase_flutter/supabase_flutter.dart';
 
 import '../theme/app_colors.dart';
+import '../utils/date_labels.dart';
+import '../widgets/common.dart';
+import 'admin_health_section.dart';
 
-class AdminPadletSyncScreen extends StatefulWidget {
-  const AdminPadletSyncScreen({
-    super.key,
-  });
+/// Un documento letto in passato, com'è salvato sul server.
+typedef PadletRow = Map<String, dynamic>;
 
-  @override
-  State<AdminPadletSyncScreen> createState() =>
-      _AdminPadletSyncScreenState();
+/// Il nome del PDF come lo leggerebbe una persona (la stessa regola del
+/// server, in supabase/functions/padlet-sync/health.ts).
+String readableDocumentName(String name) => name
+    .replaceAll(RegExp(r'\.pdf$', caseSensitive: false), '')
+    .replaceAll('_', ' ')
+    .replaceAll(RegExp(r'\s+'), ' ')
+    .trim();
+
+/// I programmi letti in passato: uno per nome, il più recente, senza
+/// quelli già elencati fra i programmi in bacheca e senza la planimetria.
+List<PadletRow> olderPrograms(
+  List<PadletRow> rows,
+  Iterable<String> currentNames,
+) {
+  DateTime readAt(PadletRow row) =>
+      DateTime.tryParse('${row['processed_at'] ?? ''}') ?? DateTime(2000);
+
+  final current = {for (final name in currentNames) name.toLowerCase()};
+  final newest = <String, PadletRow>{};
+  for (final row in rows) {
+    final name = readableDocumentName('${row['document_name'] ?? ''}');
+    final key = name.toLowerCase();
+    if (name.isEmpty || current.contains(key) || key.contains('planimetr')) {
+      continue;
+    }
+    final known = newest[key];
+    if (known == null || readAt(row).isAfter(readAt(known))) {
+      newest[key] = row;
+    }
+  }
+  return newest.values.toList()..sort((a, b) => readAt(b).compareTo(readAt(a)));
 }
 
-class _AdminPadletSyncScreenState
-    extends State<AdminPadletSyncScreen> {
-  final SupabaseClient _client =
-      Supabase.instance.client;
+class AdminPadletSyncScreen extends StatefulWidget {
+  const AdminPadletSyncScreen({super.key});
+
+  @override
+  State<AdminPadletSyncScreen> createState() => _AdminPadletSyncScreenState();
+}
+
+class _AdminPadletSyncScreenState extends State<AdminPadletSyncScreen> {
+  final SupabaseClient _client = Supabase.instance.client;
+
+  final TextEditingController _linkController = TextEditingController();
 
   bool _loading = true;
   bool _syncing = false;
+  bool _importing = false;
 
-  String? _error;
-  String? _syncMessage;
+  /// L'elenco non si è potuto leggere.
+  String? _loadError;
 
-  List<Map<String, dynamic>> _items = [];
+  /// Com'è andata l'ultima cosa chiesta (sincronizzazione o PDF da link).
+  String? _message;
+  bool _messageIsError = false;
+
+  Map<String, dynamic>? _health;
+  List<PadletRow> _rows = [];
+
+  bool get _busy => _syncing || _importing;
 
   @override
   void initState() {
     super.initState();
-
     _load();
+  }
+
+  @override
+  void dispose() {
+    _linkController.dispose();
+    super.dispose();
   }
 
   Future<void> _load() async {
     if (mounted) {
       setState(() {
-        _loading = true;
-        _error = null;
+        _loading = _health == null && _rows.isEmpty;
+        _loadError = null;
       });
     }
 
     try {
-      final result = await _client.rpc(
-        'admin_padlet_sync_status',
-      );
-
-      final rows =
-          List<Map<String, dynamic>>.from(
-        (result as List).map(
-          (item) => Map<String, dynamic>.from(
-            item as Map,
-          ),
-        ),
-      );
-
+      final results = await Future.wait<dynamic>([
+        _client.rpc('admin_backend_health_v1'),
+        _client.rpc('admin_padlet_sync_status'),
+      ]);
       if (!mounted) return;
 
+      final health = results[0];
+      final rows = results[1];
       setState(() {
-        _items = rows;
+        _health = health is Map ? Map<String, dynamic>.from(health) : null;
+        _rows = [
+          if (rows is List)
+            for (final row in rows.whereType<Map>())
+              Map<String, dynamic>.from(row),
+        ];
         _loading = false;
-      });
-    } on PostgrestException catch (error) {
-      if (!mounted) return;
-
-      setState(() {
-        _loading = false;
-        _error = error.message;
       });
     } catch (error) {
       if (!mounted) return;
-
       setState(() {
         _loading = false;
-        _error =
-            'Non è stato possibile caricare lo stato della sincronizzazione.';
+        _loadError = friendlyErrorMessage(
+          error,
+          fallback: 'Non è stato possibile caricare i programmi. Riprova.',
+        );
       });
     }
   }
 
-  Future<void> _syncNow() async {
-    if (_syncing) return;
+  void _say(String text, {bool isError = false}) {
+    setState(() {
+      _message = text;
+      _messageIsError = isError;
+    });
+  }
 
+  PadletSyncState? get _sync => switch (_health) {
+    final health? => PadletSyncState.from(health, DateTime.now()),
+    null => null,
+  };
+
+  /// Un programma con molti incarichi in meno resta com'era finché un
+  /// responsabile non dice che è giusto.
+  Future<void> _confirmProgram(PadletSyncDocument program) async {
+    if (_busy) return;
+    final confirmed = await showDialog<bool>(
+      context: context,
+      builder: (dialogContext) => AlertDialog(
+        title: const Text(
+          'Confermare il programma?',
+          style: TextStyle(fontWeight: FontWeight.w800),
+        ),
+        content: Text(
+          'Gli incarichi che non sono più nel PDF verranno tolti a chi '
+          'li aveva.',
+          style: TextStyle(height: 1.45, color: secondaryTextColorOf(context)),
+        ),
+        actions: [
+          TextButton(
+            onPressed: () => Navigator.pop(dialogContext, false),
+            child: const Text('Annulla'),
+          ),
+          FilledButton(
+            onPressed: () => Navigator.pop(dialogContext, true),
+            style: FilledButton.styleFrom(
+              backgroundColor: AppColors.buttonPurple,
+              foregroundColor: Colors.white,
+            ),
+            child: const Text('Conferma'),
+          ),
+        ],
+      ),
+    );
+    if (confirmed == true && mounted) {
+      await _syncNow(confirmed: program);
+    }
+  }
+
+  Future<void> _syncNow({PadletSyncDocument? confirmed}) async {
+    if (_busy) return;
     setState(() {
       _syncing = true;
-      _syncMessage = null;
-      _error = null;
+      _message = null;
     });
 
     try {
-      final response =
-          await _client.functions.invoke(
+      await _client.functions.invoke(
         'padlet-sync',
-        body: const {},
+        body: confirmed == null
+            ? const {}
+            : {
+                'action': 'accept_program',
+                'program': confirmed.name,
+                'assignments': confirmed.accept,
+              },
       );
-
       if (!mounted) return;
-
-      if (response.status >= 200 &&
-          response.status < 300) {
-        // La Edge Function può restituire HTTP 200 anche quando
-        // una o più fonti sono in stato "partial". Non presentiamo
-        // una sincronizzazione incompleta come completata.
-        final data = response.data;
-        final payload = data is Map ? data : null;
-        final overallStatus = payload?['status']?.toString();
-        final sources = payload?['results'];
-        var problemDocuments = 0;
-        var duplicateRecords = 0;
-        if (sources is List) {
-          for (final rawSource in sources) {
-            if (rawSource is! Map) continue;
-            duplicateRecords += int.tryParse(
-              rawSource['duplicatesFound']?.toString() ?? '0',
-            ) ?? 0;
-            final documents = rawSource['documents'];
-            if (documents is! List) continue;
-            for (final rawDocument in documents) {
-              if (rawDocument is! Map) continue;
-              final status = rawDocument['status']?.toString() ?? '';
-              final name = rawDocument['document_name']
-                      ?.toString()
-                      .toLowerCase() ??
-                  '';
-              // Un programma con incarichi che produce zero assegnazioni
-              // oppure risulta illeggibile NON e' un successo.
-              final isProgram = RegExp(
-                r'infrasettiman|fine_settimana|microfon|uscier|pulizi|'
-                r'testimonianz|servizio_di_campo|a_v|audio|video|tesori|scuola',
-              ).hasMatch(name) &&
-                  !name.contains('gruppi_di_servizio') &&
-                  !name.contains('planimetr');
-              final requiresAttention = status == 'error' ||
-                  ((status == 'no_assignments' || status == 'needs_ocr') &&
-                      isProgram);
-              if (requiresAttention) problemDocuments++;
-            }
-          }
-        }
-        await _load();
-        if (!mounted) return;
-
-        setState(() {
-          if (overallStatus == 'completed' &&
-              problemDocuments == 0 && duplicateRecords == 0) {
-            _syncMessage =
-                'Sincronizzazione eseguita senza errori segnalati.';
-          } else if (overallStatus == 'partial' ||
-              problemDocuments > 0 || duplicateRecords > 0) {
-            _error = problemDocuments > 0
-                ? 'Sincronizzazione parziale: $problemDocuments documenti da controllare.'
-                : duplicateRecords > 0
-                    ? 'Sincronizzazione parziale: $duplicateRecords incarichi duplicati da verificare. Nessuna eliminazione automatica.'
-                    : 'Sincronizzazione parziale: controlla il feed e i documenti Padlet.';
-          } else {
-            _error =
-                'Sincronizzazione eseguita, ma il risultato non è stato confermato.';
-          }
-        });
-      } else {
-        setState(() {
-          _error =
-              'La sincronizzazione ha restituito lo stato ${response.status}.';
-        });
-      }
-    } on FunctionException catch (error) {
+      // Se qualcosa è da controllare lo dicono lo stato e i programmi.
+      await _load();
       if (!mounted) return;
-
-      setState(() {
-        _error =
-            'Errore sincronizzazione: ${error.reasonPhrase ?? 'errore Edge Function'}';
-      });
+      final waiting = _loadError != null
+          ? null
+          : (_sync?.documents ?? const <PadletSyncDocument>[])
+                .where((doc) => doc.name == confirmed?.name)
+                .firstOrNull
+                ?.accept;
+      _say(
+        waiting == null
+            ? 'Sincronizzazione completata.'
+            : waiting == confirmed?.accept
+            ? 'Il programma non è stato confermato. Riprova tra poco.'
+            : 'Il programma è cambiato nel frattempo: controllalo di nuovo.',
+        isError: waiting != null,
+      );
     } catch (error) {
       if (!mounted) return;
-
-      setState(() {
-        _error =
-            'Non è stato possibile avviare la sincronizzazione.';
-      });
-    } finally {
-      if (mounted) {
-        setState(() {
-          _syncing = false;
-        });
-      }
-    }
-  }
-
-  int get _importedCount {
-    return _items.where(
-      (item) {
-        return item['status'] == 'imported';
-      },
-    ).length;
-  }
-
-  int get _errorCount {
-    return _items.where(
-      (item) {
-        return item['status'] == 'error' ||
-            item['status'] == 'needs_ocr' ||
-            item['status'] == 'unsupported';
-      },
-    ).length;
-  }
-
-  int get _totalImportedAssignments {
-    var total = 0;
-
-    for (final item in _items) {
-      final value =
-          item['imported_assignments'];
-
-      if (value is int) {
-        total += value;
-      } else if (value is num) {
-        total += value.toInt();
-      } else {
-        total += int.tryParse(
-              value?.toString() ?? '',
-            ) ??
-            0;
-      }
-    }
-
-    return total;
-  }
-
-  @override
-  Widget build(BuildContext context) {
-    return Scaffold(
-      backgroundColor: AppColors.background,
-      appBar: AppBar(
-        backgroundColor: AppColors.purple,
-        foregroundColor: Colors.white,
-        title: const Text(
-          'Sincronizzazione Padlet',
-          style: TextStyle(
-            fontWeight: FontWeight.w700,
-          ),
+      _say(
+        friendlyErrorMessage(
+          error,
+          fallback: 'Sincronizzazione non riuscita. Riprova tra poco.',
         ),
-        actions: [
-          IconButton(
-            tooltip: 'Aggiorna',
-            onPressed: _loading ? null : _load,
-            icon: const Icon(
-              Icons.refresh_rounded,
-            ),
-          ),
-        ],
-      ),
-      body: Column(
-        children: [
-          _buildHeader(),
-          Expanded(
-            child: _buildBody(),
-          ),
-        ],
-      ),
-    );
-  }
-
-  Widget _buildHeader() {
-    return Padding(
-      padding: const EdgeInsets.fromLTRB(
-        14,
-        16,
-        14,
-        12,
-      ),
-      child: Column(
-        children: [
-          Row(
-            children: [
-              Expanded(
-                child: _StatBox(
-                  label: 'Documenti importati',
-                  value: _importedCount,
-                  icon:
-                      Icons.description_outlined,
-                ),
-              ),
-              const SizedBox(width: 9),
-              Expanded(
-                child: _StatBox(
-                  label: 'Incarichi creati',
-                  value:
-                      _totalImportedAssignments,
-                  icon:
-                      Icons.event_available_outlined,
-                ),
-              ),
-              const SizedBox(width: 9),
-              Expanded(
-                child: _StatBox(
-                  label: 'Da controllare',
-                  value: _errorCount,
-                  icon:
-                      Icons.warning_amber_rounded,
-                ),
-              ),
-            ],
-          ),
-          const SizedBox(height: 12),
-          SizedBox(
-            width: double.infinity,
-            height: 52,
-            child: FilledButton.icon(
-              onPressed:
-                  _syncing ? null : _syncNow,
-              style: FilledButton.styleFrom(
-                backgroundColor:
-                    AppColors.buttonPurple,
-                foregroundColor: Colors.white,
-                shape: RoundedRectangleBorder(
-                  borderRadius:
-                      BorderRadius.circular(
-                    16,
-                  ),
-                ),
-              ),
-              icon: _syncing
-                  ? const SizedBox(
-                      width: 19,
-                      height: 19,
-                      child:
-                          CircularProgressIndicator(
-                        strokeWidth: 2,
-                        color: Colors.white,
-                      ),
-                    )
-                  : const Icon(
-                      Icons.sync_rounded,
-                    ),
-              label: Text(
-                _syncing
-                    ? 'Sincronizzazione...'
-                    : 'Sincronizza adesso',
-                style: const TextStyle(
-                  fontWeight: FontWeight.w700,
-                ),
-              ),
-            ),
-          ),
-          if (_syncMessage != null) ...[
-            const SizedBox(height: 9),
-            Text(
-              _syncMessage!,
-              style: const TextStyle(
-                fontSize: 12,
-                color: AppColors.lightPurple,
-              ),
-            ),
-          ],
-        ],
-      ),
-    );
-  }
-
-  Widget _buildBody() {
-    if (_loading) {
-      return const Center(
-        child: CircularProgressIndicator(
-          color: AppColors.lightPurple,
-        ),
+        isError: true,
       );
+    } finally {
+      if (mounted) setState(() => _syncing = false);
     }
+  }
 
-    if (_error != null) {
-      return Center(
-        child: Padding(
-          padding: const EdgeInsets.all(
-            24,
+  /// Importazione di un singolo PDF da link: utile quando Padlet non
+  /// permette alla sincronizzazione automatica di scaricare i file.
+  Future<void> _importLink() async {
+    if (_busy) return;
+    _linkController.clear();
+    final url = await showDialog<String>(
+      context: context,
+      builder: (dialogContext) {
+        return AlertDialog(
+          scrollable: true,
+          title: const Text(
+            'Importa un PDF da Padlet',
+            style: TextStyle(fontWeight: FontWeight.w800),
           ),
-          child: Column(
+          content: Column(
             mainAxisSize: MainAxisSize.min,
+            crossAxisAlignment: CrossAxisAlignment.start,
             children: [
-              const Icon(
-                Icons.error_outline_rounded,
-                size: 44,
-                color: AppColors.lightPurple,
+              const Text(
+                'Sulla bacheca Padlet apri il PDF in una nuova scheda del '
+                'browser, copia l’indirizzo e incollalo qui. Remind lo legge '
+                'subito e aggiorna gli incarichi.',
+                style: TextStyle(height: 1.4),
               ),
               const SizedBox(height: 14),
-              Text(
-                _error!,
-                textAlign: TextAlign.center,
-                style: const TextStyle(
-                  color:
-                      AppColors.textSecondary,
-                  height: 1.4,
-                ),
-              ),
-              const SizedBox(height: 18),
-              FilledButton(
-                onPressed: _load,
-                style: FilledButton.styleFrom(
-                  backgroundColor:
-                      AppColors.buttonPurple,
-                ),
-                child: const Text(
-                  'Riprova',
-                ),
+              TextField(
+                controller: _linkController,
+                autofocus: true,
+                keyboardType: TextInputType.url,
+                autocorrect: false,
+                decoration: const InputDecoration(hintText: 'https://…'),
               ),
             ],
           ),
-        ),
+          actions: [
+            TextButton(
+              onPressed: () => Navigator.pop(dialogContext),
+              child: const Text('Annulla'),
+            ),
+            FilledButton(
+              onPressed: () =>
+                  Navigator.pop(dialogContext, _linkController.text.trim()),
+              style: FilledButton.styleFrom(
+                backgroundColor: AppColors.buttonPurple,
+                foregroundColor: Colors.white,
+              ),
+              child: const Text('Importa'),
+            ),
+          ],
+        );
+      },
+    );
+    if (url == null || url.isEmpty || !mounted) return;
+
+    setState(() {
+      _importing = true;
+      _message = null;
+    });
+
+    try {
+      final response = await _client.functions.invoke(
+        'padlet-sync',
+        body: {'action': 'import_link', 'url': url},
       );
-    }
+      final data = response.data is Map ? response.data as Map : null;
+      final document = data?['document'] is Map
+          ? data!['document'] as Map
+          : null;
+      await _load();
+      if (!mounted) return;
 
-    if (_items.isEmpty) {
-      return RefreshIndicator(
-        onRefresh: _load,
-        child: ListView(
-          physics:
-              const AlwaysScrollableScrollPhysics(),
-          children: const [
-            SizedBox(height: 130),
-            Icon(
-              Icons.cloud_sync_outlined,
-              size: 55,
-              color:
-                  AppColors.textSecondary,
-            ),
-            SizedBox(height: 16),
-            Text(
-              'Nessun documento elaborato',
-              textAlign: TextAlign.center,
-              style: TextStyle(
-                fontSize: 18,
-                fontWeight: FontWeight.w700,
-              ),
-            ),
-            SizedBox(height: 7),
-            Padding(
-              padding:
-                  EdgeInsets.symmetric(
-                horizontal: 34,
-              ),
-              child: Text(
-                'Alla prossima sincronizzazione, i documenti trovati sul Padlet compariranno qui.',
-                textAlign: TextAlign.center,
-                style: TextStyle(
-                  height: 1.4,
-                  color:
-                      AppColors.textSecondary,
-                ),
-              ),
-            ),
-          ],
+      final status = document?['status']?.toString() ?? '';
+      final read =
+          data?['status'] == 'completed' &&
+          document != null &&
+          status != 'error' &&
+          status != 'cache_unverified';
+      if (read) {
+        final count = int.tryParse(
+          '${document['recognized_assignments'] ?? document['existing_assignments'] ?? 0}',
+        );
+        final name = readableDocumentName('${document['document_name'] ?? ''}');
+        _say(
+          count == 1
+              ? '$name: 1 incarico riconosciuto.'
+              : '$name: ${count ?? 0} incarichi riconosciuti.',
+        );
+      } else {
+        final reason = '${data?['error'] ?? document?['warning'] ?? ''}'.trim();
+        _say(
+          reason.isEmpty
+              ? 'Il PDF non è stato importato. Controlla il link e riprova.'
+              : 'Il PDF non è stato importato. $reason',
+          isError: true,
+        );
+      }
+    } catch (error) {
+      if (!mounted) return;
+      _say(
+        friendlyErrorMessage(
+          error,
+          fallback:
+              'Il PDF non è stato importato. Controlla il link e riprova.',
         ),
+        isError: true,
       );
+    } finally {
+      if (mounted) setState(() => _importing = false);
     }
-
-    return RefreshIndicator(
-      onRefresh: _load,
-      child: ListView.separated(
-        physics:
-            const AlwaysScrollableScrollPhysics(
-          parent:
-              BouncingScrollPhysics(),
-        ),
-        padding: const EdgeInsets.fromLTRB(
-          14,
-          4,
-          14,
-          30,
-        ),
-        itemCount: _items.length,
-        separatorBuilder: (
-          context,
-          index,
-        ) {
-          return const SizedBox(
-            height: 10,
-          );
-        },
-        itemBuilder: (
-          context,
-          index,
-        ) {
-          return _PadletItemCard(
-            item: _items[index],
-          );
-        },
-      ),
-    );
   }
-}
-
-class _StatBox extends StatelessWidget {
-  final String label;
-  final int value;
-  final IconData icon;
-
-  const _StatBox({
-    required this.label,
-    required this.value,
-    required this.icon,
-  });
 
   @override
   Widget build(BuildContext context) {
-    return Container(
-      padding: const EdgeInsets.all(
-        12,
+    return HeaderPage(
+      title: 'Programmi da Padlet',
+      trailing: IconButton(
+        tooltip: 'Aggiorna',
+        onPressed: _loading || _busy ? null : _load,
+        icon: const Icon(Icons.refresh_rounded),
       ),
-      decoration: BoxDecoration(
-        color: AppColors.surface,
-        borderRadius: BorderRadius.circular(
-          16,
-        ),
-        border: Border.all(
-          color: Colors.white.withAlpha(
-            15,
-          ),
-        ),
-      ),
-      child: Column(
-        crossAxisAlignment:
-            CrossAxisAlignment.start,
-        children: [
-          Icon(
-            icon,
-            size: 18,
-            color: AppColors.lightPurple,
-          ),
-          const SizedBox(height: 9),
-          Text(
-            value.toString(),
-            style: const TextStyle(
-              fontSize: 22,
-              fontWeight: FontWeight.w800,
+      body: _loading
+          ? Center(
+              child: CircularProgressIndicator(color: accentColorOf(context)),
+            )
+          : RefreshIndicator(
+              onRefresh: _load,
+              color: accentColorOf(context),
+              backgroundColor: cardSurfaceColor(context),
+              child: ListView(
+                physics: const AlwaysScrollableScrollPhysics(
+                  parent: BouncingScrollPhysics(),
+                ),
+                padding: EdgeInsets.fromLTRB(
+                  18,
+                  18,
+                  18,
+                  30 + MediaQuery.viewPaddingOf(context).bottom,
+                ),
+                children: _content(context),
+              ),
             ),
-          ),
-          const SizedBox(height: 3),
-          Text(
-            label,
-            maxLines: 2,
-            style: const TextStyle(
-              fontSize: 10,
-              height: 1.2,
-              color:
-                  AppColors.textSecondary,
-            ),
-          ),
-        ],
-      ),
     );
   }
-}
 
-class _PadletItemCard
-    extends StatelessWidget {
-  final Map<String, dynamic> item;
+  List<Widget> _content(BuildContext context) {
+    final sync = _sync;
+    final current = sync?.documents ?? const <PadletSyncDocument>[];
+    final older = olderPrograms(_rows, current.map((doc) => doc.name));
 
-  const _PadletItemCard({
-    required this.item,
-  });
-
-  @override
-  Widget build(BuildContext context) {
-    final status =
-        item['status']?.toString() ??
-            'unknown';
-
-    final postTitle =
-        item['post_title']?.toString();
-
-    final documentName =
-        item['document_name']?.toString();
-
-    final errorMessage =
-        item['error_message']?.toString();
-
-    final processedAt =
-        _formatDateTime(
-      item['processed_at']?.toString(),
-    );
-
-    final publishedAt =
-        _formatDateTime(
-      item['published_at']?.toString(),
-    );
-
-    final imported =
-        _readInt(
-      item['imported_assignments'],
-    );
-
-    final presentation =
-        _statusPresentation(
-      status,
-    );
-
-    return Container(
-      padding: const EdgeInsets.all(
-        15,
-      ),
-      decoration: BoxDecoration(
-        color: AppColors.surface,
-        borderRadius: BorderRadius.circular(
-          18,
-        ),
-        border: Border.all(
-          color: Colors.white.withAlpha(
-            16,
+    return [
+      if (_loadError != null) ...[
+        Text(
+          _loadError!,
+          style: TextStyle(
+            fontSize: 14,
+            height: 1.4,
+            fontWeight: FontWeight.w500,
+            color: destructiveColorOf(context),
           ),
         ),
+        const SizedBox(height: 16),
+      ],
+      if (sync != null) ...[
+        GroupedSection(
+          children: [
+            GroupedRow(
+              icon: Icons.sync_rounded,
+              title: 'Sincronizzazione',
+              subtitle: sync.subtitle,
+              subtitleMaxLines: 4,
+              trailing: HealthMark(state: sync.state),
+            ),
+          ],
+        ),
+        const SizedBox(height: 16),
+      ],
+      PrimaryButton(
+        text: 'Sincronizza adesso',
+        loading: _syncing,
+        onPressed: _syncNow,
       ),
-      child: Column(
-        crossAxisAlignment:
-            CrossAxisAlignment.start,
-        children: [
-          Row(
-            crossAxisAlignment:
-                CrossAxisAlignment.start,
-            children: [
-              Container(
-                width: 42,
-                height: 42,
-                decoration: BoxDecoration(
-                  color: const Color(
-                    0xFF2D2930,
+      const SizedBox(height: 4),
+      Center(
+        child: TextButton.icon(
+          onPressed: _busy ? null : _importLink,
+          style: TextButton.styleFrom(foregroundColor: accentColorOf(context)),
+          icon: _importing
+              ? SizedBox(
+                  width: 18,
+                  height: 18,
+                  child: CircularProgressIndicator(
+                    strokeWidth: 2,
+                    color: accentColorOf(context),
                   ),
-                  borderRadius:
-                      BorderRadius.circular(
-                    13,
-                  ),
-                ),
-                child: Icon(
-                  presentation.icon,
-                  color: presentation.color,
-                ),
-              ),
-              const SizedBox(width: 12),
-              Expanded(
-                child: Column(
-                  crossAxisAlignment:
-                      CrossAxisAlignment.start,
-                  children: [
-                    Text(
-                      postTitle == null ||
-                              postTitle.isEmpty
-                          ? 'Documento Padlet'
-                          : postTitle,
-                      style: const TextStyle(
-                        fontSize: 16,
-                        fontWeight:
-                            FontWeight.w700,
-                      ),
-                    ),
-                    if (documentName != null &&
-                        documentName
-                            .isNotEmpty) ...[
-                      const SizedBox(height: 4),
-                      Text(
-                        documentName,
-                        style: const TextStyle(
-                          fontSize: 12,
-                          color: AppColors
-                              .textSecondary,
-                        ),
-                      ),
-                    ],
-                  ],
-                ),
-              ),
-            ],
-          ),
-          const SizedBox(height: 14),
-          Row(
-            children: [
-              Container(
-                padding:
-                    const EdgeInsets.symmetric(
-                  horizontal: 9,
-                  vertical: 5,
-                ),
-                decoration: BoxDecoration(
-                  color: const Color(
-                    0xFF302A34,
-                  ),
-                  borderRadius:
-                      BorderRadius.circular(
-                    20,
-                  ),
-                ),
-                child: Text(
-                  presentation.label,
-                  style: TextStyle(
-                    fontSize: 11,
-                    fontWeight:
-                        FontWeight.w700,
-                    color:
-                        presentation.color,
-                  ),
-                ),
-              ),
-              const Spacer(),
-              if (imported > 0)
-                Text(
-                  '$imported incarichi',
-                  style: const TextStyle(
-                    fontSize: 12,
-                    color:
-                        AppColors.lightPurple,
-                    fontWeight:
-                        FontWeight.w600,
-                  ),
-                ),
-            ],
-          ),
-          if (publishedAt != null) ...[
-            const SizedBox(height: 12),
-            _MetaRow(
-              label: 'Pubblicato',
-              value: publishedAt,
-            ),
-          ],
-          if (processedAt != null) ...[
-            const SizedBox(height: 5),
-            _MetaRow(
-              label: 'Elaborato',
-              value: processedAt,
-            ),
-          ],
-          if (errorMessage != null &&
-              errorMessage.trim().isNotEmpty) ...[
-            const SizedBox(height: 12),
-            Container(
-              width: double.infinity,
-              padding: const EdgeInsets.all(
-                11,
-              ),
-              decoration: BoxDecoration(
-                color: const Color(
-                  0xFF2A272A,
-                ),
-                borderRadius:
-                    BorderRadius.circular(
-                  12,
-                ),
-              ),
-              child: Text(
-                errorMessage,
-                style: const TextStyle(
-                  fontSize: 12,
-                  height: 1.35,
-                  color:
-                      AppColors.textSecondary,
-                ),
-              ),
-            ),
-          ],
-        ],
-      ),
-    );
-  }
-}
-
-class _MetaRow extends StatelessWidget {
-  final String label;
-  final String value;
-
-  const _MetaRow({
-    required this.label,
-    required this.value,
-  });
-
-  @override
-  Widget build(BuildContext context) {
-    return Row(
-      children: [
-        SizedBox(
-          width: 70,
-          child: Text(
-            label,
-            style: const TextStyle(
-              fontSize: 11,
-              color:
-                  AppColors.textSecondary,
-            ),
+                )
+              : const Icon(Icons.link_rounded, size: 19),
+          label: Text(
+            _importing ? 'Leggo il PDF…' : 'Importa un PDF da link',
+            style: const TextStyle(fontWeight: FontWeight.w600),
           ),
         ),
-        Expanded(
-          child: Text(
-            value,
-            style: const TextStyle(
-              fontSize: 12,
-            ),
+      ),
+      if (_syncing || _message != null) ...[
+        const SizedBox(height: 6),
+        Text(
+          _syncing ? 'Può richiedere un minuto.' : _message!,
+          textAlign: TextAlign.center,
+          style: TextStyle(
+            fontSize: 14,
+            height: 1.4,
+            fontWeight: FontWeight.w500,
+            color: !_syncing && _messageIsError
+                ? destructiveColorOf(context)
+                : secondaryTextColorOf(context),
           ),
         ),
       ],
-    );
-  }
-}
-
-class _StatusPresentation {
-  final String label;
-  final IconData icon;
-  final Color color;
-
-  const _StatusPresentation({
-    required this.label,
-    required this.icon,
-    required this.color,
-  });
-}
-
-_StatusPresentation _statusPresentation(
-  String status,
-) {
-  switch (status) {
-    case 'imported':
-      return const _StatusPresentation(
-        label: 'Importato',
-        icon:
-            Icons.check_circle_outline_rounded,
-        color: AppColors.lightPurple,
-      );
-
-    case 'no_assignments':
-      return const _StatusPresentation(
-        label:
-            'Nessun incarico trovato',
-        icon:
-            Icons.search_off_rounded,
-        color:
-            AppColors.textSecondary,
-      );
-
-    case 'needs_ocr':
-      return const _StatusPresentation(
-        label: 'Richiede OCR',
-        icon:
-            Icons.document_scanner_outlined,
-        color: Colors.white70,
-      );
-
-    case 'unsupported':
-      return const _StatusPresentation(
-        label:
-            'Formato non supportato',
-        icon:
-            Icons.block_outlined,
-        color: Colors.white70,
-      );
-
-    case 'error':
-      return const _StatusPresentation(
-        label: 'Errore',
-        icon:
-            Icons.error_outline_rounded,
-        color: Colors.white70,
-      );
-
-    case 'discovered':
-      return const _StatusPresentation(
-        label: 'Da elaborare',
-        icon:
-            Icons.schedule_rounded,
-        color:
-            AppColors.textSecondary,
-      );
-
-    default:
-      return const _StatusPresentation(
-        label: 'Stato sconosciuto',
-        icon:
-            Icons.help_outline_rounded,
-        color:
-            AppColors.textSecondary,
-      );
-  }
-}
-
-int _readInt(
-  dynamic value,
-) {
-  if (value is int) {
-    return value;
+      if (current.isNotEmpty) ...[
+        const SizedBox(height: 22),
+        GroupedSection(
+          title: 'In bacheca adesso',
+          children: [
+            for (final doc in current) ...[
+              GroupedRow(
+                title: doc.name,
+                subtitle: doc.text,
+                subtitleMaxLines: 12,
+                trailing: HealthMark(state: doc.state),
+              ),
+              if (doc.accept != null)
+                GroupedRow(
+                  title: 'È giusto così',
+                  action: true,
+                  onTap: _busy ? null : () => _confirmProgram(doc),
+                ),
+            ],
+          ],
+        ),
+      ],
+      if (older.isNotEmpty) ...[
+        const SizedBox(height: 26),
+        GroupedSection(
+          title: current.isEmpty ? 'Programmi letti' : 'Letti in passato',
+          children: [
+            for (final row in older)
+              GroupedRow(
+                title: readableDocumentName('${row['document_name']}'),
+                subtitle: _readLabel(row),
+              ),
+          ],
+        ),
+      ],
+      if (current.isEmpty && older.isEmpty && _loadError == null) ...[
+        const SizedBox(height: 40),
+        Text(
+          'Nessun programma letto finora.\n'
+          'Alla prossima sincronizzazione compariranno qui.',
+          textAlign: TextAlign.center,
+          style: TextStyle(
+            fontSize: 14,
+            height: 1.45,
+            color: secondaryTextColorOf(context),
+          ),
+        ),
+      ],
+    ];
   }
 
-  if (value is num) {
-    return value.toInt();
+  static String _readLabel(PadletRow row) {
+    if (row['status'] == 'error') {
+      return 'Non letto';
+    }
+    final date = DateTime.tryParse('${row['processed_at'] ?? ''}')?.toLocal();
+    if (date == null) {
+      return 'Letto';
+    }
+    return 'Letto ${theDayLabel(date.day)} ${italianMonths[date.month - 1]}';
   }
-
-  return int.tryParse(
-        value?.toString() ?? '',
-      ) ??
-      0;
-}
-
-String? _formatDateTime(
-  String? value,
-) {
-  if (value == null ||
-      value.isEmpty) {
-    return null;
-  }
-
-  final date =
-      DateTime.tryParse(
-    value,
-  )?.toLocal();
-
-  if (date == null) {
-    return null;
-  }
-
-  final day =
-      date.day
-          .toString()
-          .padLeft(
-            2,
-            '0',
-          );
-
-  final month =
-      date.month
-          .toString()
-          .padLeft(
-            2,
-            '0',
-          );
-
-  final year =
-      date.year.toString();
-
-  final hour =
-      date.hour
-          .toString()
-          .padLeft(
-            2,
-            '0',
-          );
-
-  final minute =
-      date.minute
-          .toString()
-          .padLeft(
-            2,
-            '0',
-          );
-
-  return '$day/$month/$year · $hour:$minute';
 }

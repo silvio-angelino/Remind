@@ -8,10 +8,10 @@ class AppColors {
   static const navigation = Color(0xFF242424);
 
   // Surfaces
-  static const surface = Color(0xFF1F1F1F);
+  static const surface = Color(0xFF2C2C2E);
   static const surfaceAlt = Color(0xFF1A1A1A);
   static const surfacePurple = Color(0xFF2C2631);
-  static const iconSurface = Color(0xFF2B2730);
+  static const iconSurface = Color(0xFF38343D);
 
   // Brand
   static const purple = Color(0xFF705789);

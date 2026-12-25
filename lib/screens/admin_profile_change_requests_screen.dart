@@ -2,11 +2,8 @@ import 'package:flutter/material.dart';
 
 import 'package:supabase_flutter/supabase_flutter.dart';
 
-
-
 import '../theme/app_colors.dart';
 import '../widgets/common.dart';
-
 
 bool _isDarkTheme(BuildContext context) =>
     Theme.of(context).brightness == Brightness.dark;
@@ -17,13 +14,11 @@ Color _pageBackground(BuildContext context) =>
 Color _surfaceColor(BuildContext context) =>
     _isDarkTheme(context) ? AppColors.surface : Colors.white;
 
-Color _surfaceAltColor(BuildContext context) => _isDarkTheme(context)
-    ? AppColors.surfaceAlt
-    : const Color(0xFFF3EFF5);
+Color _surfaceAltColor(BuildContext context) =>
+    _isDarkTheme(context) ? AppColors.surfaceAlt : const Color(0xFFF3EFF5);
 
-Color _secondaryTextColor(BuildContext context) => _isDarkTheme(context)
-    ? AppColors.textSecondary
-    : const Color(0xFF6E6872);
+Color _secondaryTextColor(BuildContext context) =>
+    _isDarkTheme(context) ? AppColors.textSecondary : const Color(0xFF6E6872);
 
 Color _accentColor(BuildContext context) =>
     _isDarkTheme(context) ? AppColors.lightPurple : AppColors.purple;
@@ -32,38 +27,17 @@ Color _borderColor(BuildContext context) => _isDarkTheme(context)
     ? Colors.white.withValues(alpha: 0.07)
     : Colors.black.withValues(alpha: 0.08);
 
-
-
-
 class AdminProfileChangeRequestsScreen extends StatefulWidget {
-
-  const AdminProfileChangeRequestsScreen({
-
-    super.key,
-
-  });
-
-
+  const AdminProfileChangeRequestsScreen({super.key});
 
   @override
-
   State<AdminProfileChangeRequestsScreen> createState() =>
-
       _AdminProfileChangeRequestsScreenState();
-
 }
 
-
-
 class _AdminProfileChangeRequestsScreenState
-
     extends State<AdminProfileChangeRequestsScreen> {
-
-  final SupabaseClient _client =
-
-      Supabase.instance.client;
-
-
+  final SupabaseClient _client = Supabase.instance.client;
 
   bool _loading = true;
 
@@ -71,873 +45,346 @@ class _AdminProfileChangeRequestsScreenState
 
   String? _workingRequestId;
 
-
-
   List<Map<String, dynamic>> _requests = [];
 
-
-
   @override
-
   void initState() {
-
     super.initState();
 
     _load();
-
   }
 
-
-
   Future<void> _load() async {
-
     if (mounted) {
-
       setState(() {
-
         _loading = true;
 
         _error = null;
-
       });
-
     }
 
-
-
     try {
-
-      final result = await _client.rpc(
-
-        'admin_profile_change_requests_v1',
-
-      );
-
-
+      final result = await _client.rpc('admin_profile_change_requests_v1');
 
       final requests = result is List
-
           ? result
-
-              .whereType<Map>()
-
-              .map(
-
-                (row) =>
-
-                    Map<String, dynamic>.from(
-
-                  row,
-
-                ),
-
-              )
-
-              .toList()
-
+                .whereType<Map>()
+                .map((row) => Map<String, dynamic>.from(row))
+                .toList()
           : <Map<String, dynamic>>[];
-
-
 
       if (!mounted) return;
 
-
-
       setState(() {
-
         _requests = requests;
 
         _loading = false;
-
       });
-
     } catch (error) {
-
       if (!mounted) return;
 
-
-
       setState(() {
-
         _loading = false;
 
         _error = _errorMessage(error);
-
       });
-
     }
-
   }
 
+  Future<void> _approve(Map<String, dynamic> request) async {
+    final id = request['request_id']?.toString();
 
-
-  Future<void> _approve(
-
-    Map<String, dynamic> request,
-
-  ) async {
-
-    final id =
-
-        request['request_id']?.toString();
-
-
-
-    if (id == null ||
-
-        id.isEmpty ||
-
-        _workingRequestId != null) {
-
+    if (id == null || id.isEmpty || _workingRequestId != null) {
       return;
-
     }
 
-
-
     final currentName =
-
         '${request['current_first_name'] ?? ''} '
-
                 '${request['current_last_name'] ?? ''}'
-
             .trim();
 
-
-
-    final confirmed =
-
-        await showDialog<bool>(
-
+    final confirmed = await showDialog<bool>(
       context: context,
 
       builder: (dialogContext) {
-
         return AlertDialog(
-
-          backgroundColor:
-
-              _surfaceColor(context),
+          backgroundColor: _surfaceColor(context),
 
           title: const Text(
-
             'Approvare la modifica?',
 
-            style: TextStyle(
-
-              fontWeight:
-
-                  FontWeight.w800,
-
-            ),
-
+            style: TextStyle(fontWeight: FontWeight.w800),
           ),
 
           content: Text(
-
             currentName.isEmpty
-
                 ? 'I dati del profilo verranno aggiornati con i valori richiesti.'
-
                 : 'I dati di $currentName verranno aggiornati con i valori richiesti.',
 
-            style: TextStyle(
-
-              height: 1.45,
-
-              color:
-
-                  _secondaryTextColor(context),
-
-            ),
-
+            style: TextStyle(height: 1.45, color: _secondaryTextColor(context)),
           ),
 
           actions: [
-
             TextButton(
-
               onPressed: () {
-
-                Navigator.pop(
-
-                  dialogContext,
-
-                  false,
-
-                );
-
+                Navigator.pop(dialogContext, false);
               },
 
-              child: const Text(
-
-                'Annulla',
-
-              ),
-
+              child: const Text('Annulla'),
             ),
 
             FilledButton(
-
               onPressed: () {
-
-                Navigator.pop(
-
-                  dialogContext,
-
-                  true,
-
-                );
-
+                Navigator.pop(dialogContext, true);
               },
 
-              style:
+              style: FilledButton.styleFrom(
+                backgroundColor: AppColors.buttonPurple,
 
-                  FilledButton.styleFrom(
-
-                backgroundColor:
-
-                    AppColors.buttonPurple,
-
-                foregroundColor:
-
-                    Colors.white,
-
+                foregroundColor: Colors.white,
               ),
 
-              child: const Text(
-
-                'Approva',
-
-              ),
-
+              child: const Text('Approva'),
             ),
-
           ],
-
         );
-
       },
-
     );
 
-
-
-    if (confirmed != true ||
-
-        !mounted) {
-
+    if (confirmed != true || !mounted) {
       return;
-
     }
 
-
-
-    await _review(
-
-      id: id,
-
-      action: 'approve',
-
-    );
-
+    await _review(id: id, action: 'approve');
   }
 
+  Future<void> _reject(Map<String, dynamic> request) async {
+    final id = request['request_id']?.toString();
 
-
-  Future<void> _reject(
-
-    Map<String, dynamic> request,
-
-  ) async {
-
-    final id =
-
-        request['request_id']?.toString();
-
-
-
-    if (id == null ||
-
-        id.isEmpty ||
-
-        _workingRequestId != null) {
-
+    if (id == null || id.isEmpty || _workingRequestId != null) {
       return;
-
     }
 
+    final controller = TextEditingController();
 
-
-    final controller =
-
-        TextEditingController();
-
-
-
-    final confirmed =
-
-        await showDialog<bool>(
-
+    final confirmed = await showDialog<bool>(
       context: context,
 
       builder: (dialogContext) {
-
         return AlertDialog(
-
-          backgroundColor:
-
-              _surfaceColor(context),
+          backgroundColor: _surfaceColor(context),
 
           title: const Text(
-
             'Rifiutare la richiesta?',
 
-            style: TextStyle(
-
-              fontWeight:
-
-                  FontWeight.w800,
-
-            ),
-
+            style: TextStyle(fontWeight: FontWeight.w800),
           ),
 
           content: Column(
+            mainAxisSize: MainAxisSize.min,
 
-            mainAxisSize:
-
-                MainAxisSize.min,
-
-            crossAxisAlignment:
-
-                CrossAxisAlignment.start,
+            crossAxisAlignment: CrossAxisAlignment.start,
 
             children: [
-
               Text(
-
                 'Puoi aggiungere una breve motivazione. È facoltativa.',
 
                 style: TextStyle(
-
                   height: 1.4,
 
                   color: _secondaryTextColor(context),
-
                 ),
-
               ),
 
-              const SizedBox(
-
-                height: 14,
-
-              ),
+              const SizedBox(height: 14),
 
               TextField(
-
                 controller: controller,
 
                 maxLines: 3,
 
-                textCapitalization:
+                textCapitalization: TextCapitalization.sentences,
 
-                    TextCapitalization
-
-                        .sentences,
-
-                decoration:
-
-                    InputDecoration(
-
-                  hintText:
-
-                      'Motivazione',
+                decoration: InputDecoration(
+                  hintText: 'Motivazione',
 
                   filled: true,
 
-                  fillColor:
+                  fillColor: _surfaceAltColor(context),
 
-                      _surfaceAltColor(context),
+                  border: OutlineInputBorder(
+                    borderRadius: BorderRadius.circular(14),
 
-                  border:
-
-                      OutlineInputBorder(
-
-                    borderRadius:
-
-                        BorderRadius
-
-                            .circular(
-
-                      14,
-
-                    ),
-
-                    borderSide:
-
-                        BorderSide.none,
-
+                    borderSide: BorderSide.none,
                   ),
 
-                  enabledBorder:
+                  enabledBorder: OutlineInputBorder(
+                    borderRadius: BorderRadius.circular(14),
 
-                      OutlineInputBorder(
-
-                    borderRadius:
-
-                        BorderRadius
-
-                            .circular(
-
-                      14,
-
-                    ),
-
-                    borderSide:
-
-                        BorderSide(
-
-                      color: _borderColor(context),
-
-                    ),
-
+                    borderSide: BorderSide(color: _borderColor(context)),
                   ),
 
-                  focusedBorder:
+                  focusedBorder: OutlineInputBorder(
+                    borderRadius: BorderRadius.circular(14),
 
-                      OutlineInputBorder(
-
-                    borderRadius:
-
-                        BorderRadius
-
-                            .circular(
-
-                      14,
-
-                    ),
-
-                    borderSide:
-
-                        BorderSide(
-
-                      color: _accentColor(context),
-
-                    ),
-
+                    borderSide: BorderSide(color: _accentColor(context)),
                   ),
-
                 ),
-
               ),
-
             ],
-
           ),
 
           actions: [
-
             TextButton(
-
               onPressed: () {
-
-                Navigator.pop(
-
-                  dialogContext,
-
-                  false,
-
-                );
-
+                Navigator.pop(dialogContext, false);
               },
 
-              child: const Text(
-
-                'Annulla',
-
-              ),
-
+              child: const Text('Annulla'),
             ),
 
             FilledButton(
-
               onPressed: () {
-
-                Navigator.pop(
-
-                  dialogContext,
-
-                  true,
-
-                );
-
+                Navigator.pop(dialogContext, true);
               },
 
-              style:
+              style: FilledButton.styleFrom(
+                backgroundColor: kDestructiveButtonColor,
 
-                  FilledButton.styleFrom(
-
-                backgroundColor:
-
-                    const Color(
-
-                  0xFF5D5154,
-
-                ),
-
-                foregroundColor:
-
-                    Colors.white,
-
+                foregroundColor: Colors.white,
               ),
 
-              child: const Text(
-
-                'Rifiuta',
-
-              ),
-
+              child: const Text('Rifiuta'),
             ),
-
           ],
-
         );
-
       },
-
     );
 
-
-
-    final reason =
-
-        controller.text.trim();
-
-
+    final reason = controller.text.trim();
 
     controller.dispose();
 
-
-
-    if (confirmed != true ||
-
-        !mounted) {
-
+    if (confirmed != true || !mounted) {
       return;
-
     }
 
-
-
-    await _review(
-
-      id: id,
-
-      action: 'reject',
-
-      reason: reason,
-
-    );
-
+    await _review(id: id, action: 'reject', reason: reason);
   }
 
-
-
   Future<void> _review({
-
     required String id,
 
     required String action,
 
     String? reason,
-
   }) async {
-
     if (_workingRequestId != null) {
-
       return;
-
     }
 
-
-
     setState(() {
-
       _workingRequestId = id;
-
     });
 
-
-
     try {
-
-      final response =
-
-          await _client.functions.invoke(
-
+      final response = await _client.functions.invoke(
         'review-profile-change',
 
         body: {
-
           'request_id': id,
 
           'action': action,
 
-          if (reason != null &&
-
-              reason.isNotEmpty)
-
-            'reason': reason,
-
+          if (reason != null && reason.isNotEmpty) 'reason': reason,
         },
-
       );
 
-
-
-      if (response.status < 200 ||
-
-          response.status >= 300) {
-
-        throw Exception(
-
-          'Operazione non riuscita.',
-
-        );
-
+      if (response.status < 200 || response.status >= 300) {
+        throw Exception('Operazione non riuscita.');
       }
-
-
 
       final data = response.data;
 
-
-
-      if (data is Map &&
-
-          data['ok'] != true) {
-
+      if (data is Map && data['ok'] != true) {
         throw Exception(
-
-          data['error']
-
-                  ?.toString() ??
-
-              'Operazione non riuscita.',
-
+          data['error']?.toString() ?? 'Operazione non riuscita.',
         );
-
       }
 
-
-
       if (!mounted) return;
 
-
-
       setState(() {
-
         _workingRequestId = null;
-
       });
 
-
-
-      ScaffoldMessenger.of(context)
-
-          .showSnackBar(
-
+      ScaffoldMessenger.of(context).showSnackBar(
         SnackBar(
-
           content: Text(
-
             action == 'approve'
-
                 ? 'Modifica approvata.'
-
                 : 'Richiesta rifiutata.',
-
           ),
-
         ),
-
       );
-
-
 
       await _load();
-
     } catch (error) {
-
       if (!mounted) return;
 
-
-
       setState(() {
-
         _workingRequestId = null;
-
       });
 
-
-
-      ScaffoldMessenger.of(context)
-
-          .showSnackBar(
-
-        SnackBar(
-
-          content: Text(
-
-            _errorMessage(error),
-
-          ),
-
-        ),
-
-      );
-
+      ScaffoldMessenger.of(
+        context,
+      ).showSnackBar(SnackBar(content: Text(_errorMessage(error))));
     }
-
   }
 
-
-
-  String _errorMessage(
-    Object error,
-  ) {
+  String _errorMessage(Object error) {
     return friendlyErrorMessage(
       error,
-      fallback:
-          'Non è stato possibile completare l’operazione. Riprova.',
+      fallback: 'Non è stato possibile completare l’operazione. Riprova.',
     );
   }
-
-
 
   @override
+  Widget build(BuildContext context) {
+    return HeaderPage(
+      backgroundColor: _pageBackground(context),
 
-  Widget build(
+      title: 'Modifiche dei dati',
+      trailing: IconButton(
+        onPressed: _loading ? null : _load,
 
-    BuildContext context,
+        tooltip: 'Aggiorna',
 
-  ) {
-
-    return Scaffold(
-
-      backgroundColor:
-
-          _pageBackground(context),
-
-      appBar: AppBar(
-
-        backgroundColor:
-
-            AppColors.purple,
-
-        foregroundColor:
-
-            Colors.white,
-
-        title: const Text(
-
-          'Modifiche profilo',
-
-          style: TextStyle(
-
-            fontWeight:
-
-                FontWeight.w800,
-
-          ),
-
-        ),
-
-        actions: [
-
-          IconButton(
-
-            onPressed:
-
-                _loading
-
-                    ? null
-
-                    : _load,
-
-            tooltip:
-
-                'Aggiorna',
-
-            icon: const Icon(
-
-              Icons.refresh_rounded,
-
-            ),
-
-          ),
-
-        ],
-
+        icon: const Icon(Icons.refresh_rounded),
       ),
 
-      body: RefreshIndicator(
-
-        onRefresh: _load,
-
-        child: _body(),
-
-      ),
-
+      body: RefreshIndicator(onRefresh: _load, child: _body()),
     );
-
   }
 
-
-
   Widget _body() {
-
     // =========================================================
 
     // CARICAMENTO
 
     // =========================================================
 
-
-
     if (_loading) {
-
       return ListView(
-
-        physics:
-
-            const AlwaysScrollableScrollPhysics(),
+        physics: const AlwaysScrollableScrollPhysics(),
 
         children: const [
+          SizedBox(height: 180),
 
-          SizedBox(
-
-            height: 180,
-
-          ),
-
-          Center(
-
-            child:
-
-                CircularProgressIndicator(),
-
-          ),
-
+          Center(child: CircularProgressIndicator()),
         ],
-
       );
-
     }
-
-
 
     // =========================================================
 
@@ -945,47 +392,23 @@ class _AdminProfileChangeRequestsScreenState
 
     // =========================================================
 
-
-
     if (_error != null) {
-
       return ListView(
+        physics: const AlwaysScrollableScrollPhysics(),
 
-        physics:
-
-            const AlwaysScrollableScrollPhysics(),
-
-        padding:
-
-            const EdgeInsets.all(
-
-          22,
-
-        ),
+        padding: const EdgeInsets.all(22),
 
         children: [
-
           _EmptyState(
+            icon: Icons.error_outline_rounded,
 
-            icon: Icons
-
-                .error_outline_rounded,
-
-            title:
-
-                'Impossibile caricare le richieste',
+            title: 'Impossibile caricare le richieste',
 
             subtitle: _error!,
-
           ),
-
         ],
-
       );
-
     }
-
-
 
     // =========================================================
 
@@ -993,49 +416,24 @@ class _AdminProfileChangeRequestsScreenState
 
     // =========================================================
 
-
-
     if (_requests.isEmpty) {
-
       return ListView(
+        physics: const AlwaysScrollableScrollPhysics(),
 
-        physics:
-
-            const AlwaysScrollableScrollPhysics(),
-
-        padding:
-
-            const EdgeInsets.all(
-
-          22,
-
-        ),
+        padding: const EdgeInsets.all(22),
 
         children: const [
-
           _EmptyState(
+            icon: Icons.check_circle_outline_rounded,
 
-            icon: Icons
-
-                .check_circle_outline_rounded,
-
-            title:
-
-                'Nessuna richiesta in attesa',
+            title: 'Nessuna richiesta in attesa',
 
             subtitle:
-
-                'Quando un utente chiederà di modificare i propri dati, la richiesta comparirà qui.',
-
+                'Quando qualcuno chiederà di cambiare il nome o l’email, comparirà qui.',
           ),
-
         ],
-
       );
-
     }
-
-
 
     // =========================================================
 
@@ -1043,119 +441,41 @@ class _AdminProfileChangeRequestsScreenState
 
     // =========================================================
 
-
-
     return ListView.separated(
-
-      physics:
-
-          const AlwaysScrollableScrollPhysics(
-
-        parent:
-
-            BouncingScrollPhysics(),
-
+      physics: const AlwaysScrollableScrollPhysics(
+        parent: BouncingScrollPhysics(),
       ),
 
-      padding:
+      padding: const EdgeInsets.fromLTRB(18, 18, 18, 34),
 
-          const EdgeInsets.fromLTRB(
+      itemCount: _requests.length,
 
-        18,
-
-        18,
-
-        18,
-
-        34,
-
-      ),
-
-      itemCount:
-
-          _requests.length,
-
-      separatorBuilder: (
-
-        context,
-
-        index,
-
-      ) {
-
-        return const SizedBox(
-
-          height: 12,
-
-        );
-
+      separatorBuilder: (context, index) {
+        return const SizedBox(height: 12);
       },
 
-      itemBuilder: (
+      itemBuilder: (context, index) {
+        final request = _requests[index];
 
-        context,
-
-        index,
-
-      ) {
-
-        final request =
-
-            _requests[index];
-
-
-
-        final id =
-
-            request['request_id']
-
-                    ?.toString() ??
-
-                '';
-
-
+        final id = request['request_id']?.toString() ?? '';
 
         return _RequestCard(
-
           request: request,
 
-          working:
-
-              _workingRequestId ==
-
-                  id,
+          working: _workingRequestId == id,
 
           onApprove: () {
-
-            _approve(
-
-              request,
-
-            );
-
+            _approve(request);
           },
 
           onReject: () {
-
-            _reject(
-
-              request,
-
-            );
-
+            _reject(request);
           },
-
         );
-
       },
-
     );
-
   }
-
 }
-
-
 
 // =============================================================
 
@@ -1163,32 +483,16 @@ class _AdminProfileChangeRequestsScreenState
 
 // =============================================================
 
-
-
-class _RequestCard
-
-    extends StatelessWidget {
-
-  final Map<String, dynamic>
-
-      request;
-
-
+class _RequestCard extends StatelessWidget {
+  final Map<String, dynamic> request;
 
   final bool working;
 
-
-
   final VoidCallback onApprove;
-
-
 
   final VoidCallback onReject;
 
-
-
   const _RequestCard({
-
     required this.request,
 
     required this.working,
@@ -1196,576 +500,214 @@ class _RequestCard
     required this.onApprove,
 
     required this.onReject,
-
   });
 
-
-
   @override
-
-  Widget build(
-
-    BuildContext context,
-
-  ) {
-
+  Widget build(BuildContext context) {
     final currentName =
-
         '${request['current_first_name'] ?? ''} '
-
                 '${request['current_last_name'] ?? ''}'
-
             .trim();
-
-
 
     final requestedName =
-
         '${request['requested_first_name'] ?? ''} '
-
                 '${request['requested_last_name'] ?? ''}'
-
             .trim();
 
+    final currentEmail = request['current_email']?.toString() ?? '';
 
+    final requestedEmail = request['requested_email']?.toString() ?? '';
 
-    final currentEmail =
+    final nameChanged = currentName != requestedName;
 
-        request['current_email']
-
-                ?.toString() ??
-
-            '';
-
-
-
-    final requestedEmail =
-
-        request['requested_email']
-
-                ?.toString() ??
-
-            '';
-
-
-
-    final nameChanged =
-
-        currentName !=
-
-            requestedName;
-
-
-
+    // Senza un indirizzo nuovo, la richiesta riguarda solo il nome.
     final emailChanged =
-
-        currentEmail !=
-
-            requestedEmail;
-
-
+        requestedEmail.trim().isNotEmpty &&
+        requestedEmail.trim().toLowerCase() !=
+            currentEmail.trim().toLowerCase();
 
     return Container(
+      padding: const EdgeInsets.all(17),
 
-      padding:
+      decoration: BoxDecoration(
+        color: _surfaceColor(context),
 
-          const EdgeInsets.all(
+        borderRadius: BorderRadius.circular(20),
 
-        17,
-
-      ),
-
-      decoration:
-
-          BoxDecoration(
-
-        color:
-
-            _surfaceColor(context),
-
-        borderRadius:
-
-            BorderRadius.circular(
-
-          20,
-
-        ),
-
-        border: Border.all(
-
-          color:
-
-              _borderColor(context),
-
-        ),
-
+        border: Border.all(color: _borderColor(context)),
       ),
 
       child: Column(
-
-        crossAxisAlignment:
-
-            CrossAxisAlignment.start,
+        crossAxisAlignment: CrossAxisAlignment.start,
 
         children: [
-
           Row(
-
             children: [
-
               Container(
-
                 width: 42,
 
                 height: 42,
 
-                decoration:
-
-                    BoxDecoration(
-
+                decoration: BoxDecoration(
                   color: _surfaceAltColor(context),
 
-                  borderRadius:
-
-                      BorderRadius
-
-                          .circular(
-
-                    13,
-
-                  ),
-
+                  borderRadius: BorderRadius.circular(13),
                 ),
 
                 child: Icon(
-
-                  Icons
-
-                      .manage_accounts_outlined,
+                  Icons.manage_accounts_outlined,
 
                   color: _accentColor(context),
 
                   size: 21,
-
                 ),
-
               ),
 
-
-
-              const SizedBox(
-
-                width: 12,
-
-              ),
-
-
+              const SizedBox(width: 12),
 
               Expanded(
-
                 child: Column(
-
-                  crossAxisAlignment:
-
-                      CrossAxisAlignment
-
-                          .start,
+                  crossAxisAlignment: CrossAxisAlignment.start,
 
                   children: [
+                    Text(
+                      currentName.isEmpty ? 'Utente Remind' : currentName,
+
+                      style: const TextStyle(
+                        fontSize: 16,
+
+                        fontWeight: FontWeight.w800,
+                      ),
+                    ),
+
+                    const SizedBox(height: 3),
 
                     Text(
+                      _formatDate(request['requested_at']?.toString()),
 
-                      currentName.isEmpty
+                      style: TextStyle(
+                        fontSize: 13,
 
-                          ? 'Utente Remind'
-
-                          : currentName,
-
-                      style:
-
-                          const TextStyle(
-
-                        fontSize:
-
-                            16,
-
-                        fontWeight:
-
-                            FontWeight
-
-                                .w800,
-
+                        color: _secondaryTextColor(context),
                       ),
-
                     ),
-
-
-
-                    const SizedBox(
-
-                      height: 3,
-
-                    ),
-
-
-
-                    Text(
-
-                      _formatDate(
-
-                        request[
-
-                                'requested_at']
-
-                            ?.toString(),
-
-                      ),
-
-                      style:
-
-                          TextStyle(
-
-                        fontSize:
-
-                            11.5,
-
-                        color:
-
-                            _secondaryTextColor(context),
-
-                      ),
-
-                    ),
-
                   ],
-
                 ),
-
               ),
-
             ],
-
           ),
 
-
-
-          const SizedBox(
-
-            height: 16,
-
-          ),
-
-
+          const SizedBox(height: 16),
 
           if (nameChanged)
-
             _ChangeRow(
-
               label: 'Nome',
 
-              oldValue:
+              oldValue: currentName,
 
-                  currentName,
-
-              newValue:
-
-                  requestedName,
-
+              newValue: requestedName,
             ),
 
-
-
-          if (nameChanged &&
-
-              emailChanged)
-
-            const SizedBox(
-
-              height: 11,
-
-            ),
-
-
+          if (nameChanged && emailChanged) const SizedBox(height: 11),
 
           if (emailChanged)
-
             _ChangeRow(
-
               label: 'E-mail',
 
-              oldValue:
+              oldValue: currentEmail,
 
-                  currentEmail,
-
-              newValue:
-
-                  requestedEmail,
-
+              newValue: requestedEmail,
             ),
 
-
-
-          if (!nameChanged &&
-
-              !emailChanged)
-
+          if (!nameChanged && !emailChanged)
             Container(
+              width: double.infinity,
 
-              width:
+              padding: const EdgeInsets.all(13),
 
-                  double.infinity,
-
-              padding:
-
-                  const EdgeInsets
-
-                      .all(
-
-                13,
-
-              ),
-
-              decoration:
-
-                  BoxDecoration(
-
+              decoration: BoxDecoration(
                 color: _surfaceAltColor(context),
 
-                borderRadius:
-
-                    BorderRadius
-
-                        .circular(
-
-                  15,
-
-                ),
-
+                borderRadius: BorderRadius.circular(15),
               ),
 
-              child:
-
-                  Text(
-
+              child: Text(
                 'La richiesta non contiene differenze rispetto ai dati attuali.',
 
-                style:
+                style: TextStyle(
+                  fontSize: 13.5,
 
-                    TextStyle(
-
-                  fontSize:
-
-                      12.5,
-
-                  height:
-
-                      1.4,
+                  height: 1.4,
 
                   color: _secondaryTextColor(context),
-
                 ),
-
               ),
-
             ),
 
-
-
-          const SizedBox(
-
-            height: 17,
-
-          ),
-
-
+          const SizedBox(height: 17),
 
           Row(
-
             children: [
-
               Expanded(
+                child: OutlinedButton(
+                  onPressed: working ? null : onReject,
 
-                child:
+                  style: OutlinedButton.styleFrom(
+                    foregroundColor: _secondaryTextColor(context),
 
-                    OutlinedButton(
+                    side: BorderSide(color: _borderColor(context)),
 
-                  onPressed:
-
-                      working
-
-                          ? null
-
-                          : onReject,
-
-                  style:
-
-                      OutlinedButton
-
-                          .styleFrom(
-
-                    foregroundColor:
-
-                        _secondaryTextColor(context),
-
-                    side:
-
-                        BorderSide(
-
-                      color:
-
-                          _borderColor(context),
-
+                    shape: RoundedRectangleBorder(
+                      borderRadius: BorderRadius.circular(14),
                     ),
-
-                    shape:
-
-                        RoundedRectangleBorder(
-
-                      borderRadius:
-
-                          BorderRadius
-
-                              .circular(
-
-                        14,
-
-                      ),
-
-                    ),
-
                   ),
 
-                  child:
-
-                      const Text(
-
-                    'Rifiuta',
-
-                  ),
-
+                  child: const Text('Rifiuta'),
                 ),
-
               ),
 
-
-
-              const SizedBox(
-
-                width: 10,
-
-              ),
-
-
+              const SizedBox(width: 10),
 
               Expanded(
+                child: FilledButton(
+                  onPressed: working ? null : onApprove,
 
-                child:
+                  style: FilledButton.styleFrom(
+                    backgroundColor: AppColors.buttonPurple,
 
-                    FilledButton(
+                    foregroundColor: Colors.white,
 
-                  onPressed:
-
-                      working
-
-                          ? null
-
-                          : onApprove,
-
-                  style:
-
-                      FilledButton
-
-                          .styleFrom(
-
-                    backgroundColor:
-
-                        AppColors
-
-                            .buttonPurple,
-
-                    foregroundColor:
-
-                        Colors.white,
-
-                    shape:
-
-                        RoundedRectangleBorder(
-
-                      borderRadius:
-
-                          BorderRadius
-
-                              .circular(
-
-                        14,
-
-                      ),
-
+                    shape: RoundedRectangleBorder(
+                      borderRadius: BorderRadius.circular(14),
                     ),
-
                   ),
 
                   child: working
-
                       ? const SizedBox(
-
                           width: 18,
 
                           height: 18,
 
-                          child:
+                          child: CircularProgressIndicator(
+                            strokeWidth: 2,
 
-                              CircularProgressIndicator(
-
-                            strokeWidth:
-
-                                2,
-
-                            color:
-
-                                Colors.white,
-
+                            color: Colors.white,
                           ),
-
                         )
-
                       : const Text(
-
                           'Approva',
 
-                          style:
-
-                              TextStyle(
-
-                            fontWeight:
-
-                                FontWeight
-
-                                    .w700,
-
-                          ),
-
+                          style: TextStyle(fontWeight: FontWeight.w700),
                         ),
-
                 ),
-
               ),
-
             ],
-
           ),
-
         ],
-
       ),
-
     );
-
   }
-
 }
-
-
 
 // =============================================================
 
@@ -1773,227 +715,100 @@ class _RequestCard
 
 // =============================================================
 
-
-
-class _ChangeRow
-
-    extends StatelessWidget {
-
+class _ChangeRow extends StatelessWidget {
   final String label;
 
   final String oldValue;
 
   final String newValue;
 
-
-
   const _ChangeRow({
-
     required this.label,
 
     required this.oldValue,
 
     required this.newValue,
-
   });
 
-
-
   @override
-
-  Widget build(
-
-    BuildContext context,
-
-  ) {
-
+  Widget build(BuildContext context) {
     return Container(
+      width: double.infinity,
 
-      width:
+      padding: const EdgeInsets.all(13),
 
-          double.infinity,
+      decoration: BoxDecoration(
+        color: _surfaceAltColor(context),
 
-      padding:
-
-          const EdgeInsets.all(
-
-        13,
-
-      ),
-
-      decoration:
-
-          BoxDecoration(
-
-        color:
-
-            _surfaceAltColor(context),
-
-        borderRadius:
-
-            BorderRadius.circular(
-
-          15,
-
-        ),
-
+        borderRadius: BorderRadius.circular(15),
       ),
 
       child: Column(
-
-        crossAxisAlignment:
-
-            CrossAxisAlignment.start,
+        crossAxisAlignment: CrossAxisAlignment.start,
 
         children: [
-
           Text(
-
             label.toUpperCase(),
 
-            style:
+            style: TextStyle(
+              fontSize: 13,
 
-                TextStyle(
+              fontWeight: FontWeight.w700,
 
-              fontSize: 10,
-
-              fontWeight:
-
-                  FontWeight.w700,
-
-              letterSpacing:
-
-                  0.7,
+              letterSpacing: 0.7,
 
               color: _secondaryTextColor(context),
-
             ),
-
           ),
 
-
-
-          const SizedBox(
-
-            height: 7,
-
-          ),
-
-
+          const SizedBox(height: 7),
 
           Text(
+            oldValue.isEmpty ? 'Non impostato' : oldValue,
 
-            oldValue.isEmpty
-
-                ? 'Non impostato'
-
-                : oldValue,
-
-            style:
-
-                TextStyle(
-
-              fontSize: 12.5,
+            style: TextStyle(
+              fontSize: 13.5,
 
               color: _secondaryTextColor(context),
 
-              decoration:
-
-                  TextDecoration
-
-                      .lineThrough,
-
+              decoration: TextDecoration.lineThrough,
             ),
-
           ),
 
-
-
-          const SizedBox(
-
-            height: 5,
-
-          ),
-
-
+          const SizedBox(height: 5),
 
           Row(
-
-            crossAxisAlignment:
-
-                CrossAxisAlignment
-
-                    .start,
+            crossAxisAlignment: CrossAxisAlignment.start,
 
             children: [
-
               Icon(
-
-                Icons
-
-                    .arrow_forward_rounded,
+                Icons.arrow_forward_rounded,
 
                 size: 15,
 
                 color: _accentColor(context),
-
               ),
 
-
-
-              const SizedBox(
-
-                width: 6,
-
-              ),
-
-
+              const SizedBox(width: 6),
 
               Expanded(
-
                 child: Text(
+                  newValue.isEmpty ? 'Non impostato' : newValue,
 
-                  newValue.isEmpty
+                  style: const TextStyle(
+                    fontSize: 13.5,
 
-                      ? 'Non impostato'
-
-                      : newValue,
-
-                  style:
-
-                      const TextStyle(
-
-                    fontSize:
-
-                        13.5,
-
-                    fontWeight:
-
-                        FontWeight
-
-                            .w700,
-
+                    fontWeight: FontWeight.w700,
                   ),
-
                 ),
-
               ),
-
             ],
-
           ),
-
         ],
-
       ),
-
     );
-
   }
-
 }
-
-
 
 // =============================================================
 
@@ -2001,167 +816,68 @@ class _ChangeRow
 
 // =============================================================
 
-
-
-class _EmptyState
-
-    extends StatelessWidget {
-
+class _EmptyState extends StatelessWidget {
   final IconData icon;
 
   final String title;
 
   final String subtitle;
 
-
-
   const _EmptyState({
-
     required this.icon,
 
     required this.title,
 
     required this.subtitle,
-
   });
 
-
-
   @override
-
-  Widget build(
-
-    BuildContext context,
-
-  ) {
-
+  Widget build(BuildContext context) {
     return Container(
+      padding: const EdgeInsets.all(22),
 
-      padding:
+      decoration: BoxDecoration(
+        color: _surfaceColor(context),
 
-          const EdgeInsets.all(
+        borderRadius: BorderRadius.circular(20),
 
-        22,
-
-      ),
-
-      decoration:
-
-          BoxDecoration(
-
-        color:
-
-            _surfaceColor(context),
-
-        borderRadius:
-
-            BorderRadius.circular(
-
-          20,
-
-        ),
-
-        border: Border.all(
-
-          color:
-
-              _borderColor(context),
-
-        ),
-
+        border: Border.all(color: _borderColor(context)),
       ),
 
       child: Column(
-
         children: [
+          Icon(icon, size: 32, color: _accentColor(context)),
 
-          Icon(
-
-            icon,
-
-            size: 32,
-
-            color:
-
-                _accentColor(context),
-
-          ),
-
-
-
-          const SizedBox(
-
-            height: 13,
-
-          ),
-
-
+          const SizedBox(height: 13),
 
           Text(
-
             title,
 
-            textAlign:
+            textAlign: TextAlign.center,
 
-                TextAlign.center,
-
-            style:
-
-                const TextStyle(
-
-              fontSize: 17,
-
-              fontWeight:
-
-                  FontWeight.w800,
-
-            ),
-
+            style: const TextStyle(fontSize: 17, fontWeight: FontWeight.w800),
           ),
 
-
-
-          const SizedBox(
-
-            height: 6,
-
-          ),
-
-
+          const SizedBox(height: 6),
 
           Text(
-
             subtitle,
 
-            textAlign:
+            textAlign: TextAlign.center,
 
-                TextAlign.center,
-
-            style:
-
-                TextStyle(
-
-              fontSize: 12.5,
+            style: TextStyle(
+              fontSize: 13.5,
 
               height: 1.45,
 
               color: _secondaryTextColor(context),
-
             ),
-
           ),
-
         ],
-
       ),
-
     );
-
   }
-
 }
-
-
 
 // =============================================================
 
@@ -2169,96 +885,20 @@ class _EmptyState
 
 // =============================================================
 
-
-
-String _formatDate(
-
-  String? raw,
-
-) {
-
-  final date =
-
-      DateTime.tryParse(
-
-    raw ?? '',
-
-  )?.toLocal();
-
-
+String _formatDate(String? raw) {
+  final date = DateTime.tryParse(raw ?? '')?.toLocal();
 
   if (date == null) {
-
     return 'Data non disponibile';
-
   }
 
+  final day = date.day.toString().padLeft(2, '0');
 
+  final month = date.month.toString().padLeft(2, '0');
 
-  final day =
+  final hour = date.hour.toString().padLeft(2, '0');
 
-      date.day
-
-          .toString()
-
-          .padLeft(
-
-            2,
-
-            '0',
-
-          );
-
-
-
-  final month =
-
-      date.month
-
-          .toString()
-
-          .padLeft(
-
-            2,
-
-            '0',
-
-          );
-
-
-
-  final hour =
-
-      date.hour
-
-          .toString()
-
-          .padLeft(
-
-            2,
-
-            '0',
-
-          );
-
-
-
-  final minute =
-
-      date.minute
-
-          .toString()
-
-          .padLeft(
-
-            2,
-
-            '0',
-
-          );
-
-
+  final minute = date.minute.toString().padLeft(2, '0');
 
   return '$day/$month/${date.year} · $hour:$minute';
-
 }

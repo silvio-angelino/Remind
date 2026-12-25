@@ -1,5 +1,5 @@
 <!DOCTYPE html>
-<html>
+<html lang="it">
 <head>
   <!--
     If you are serving your web app in a path other than the root, change the
@@ -18,21 +18,109 @@
 
   <meta charset="UTF-8">
   <meta content="IE=Edge" http-equiv="X-UA-Compatible">
-  <meta name="description" content="A new Flutter project.">
+  <meta name="description" content="I tuoi incarichi e i tuoi promemoria, in un unico posto.">
+  <meta name="theme-color" content="#705789">
 
   <!-- iOS meta tags & icons -->
   <meta name="mobile-web-app-capable" content="yes">
+  <meta name="apple-mobile-web-app-capable" content="yes">
   <meta name="apple-mobile-web-app-status-bar-style" content="black">
-  <meta name="apple-mobile-web-app-title" content="remind">
-  <link rel="apple-touch-icon" href="icons/Icon-192.png">
+  <meta name="apple-mobile-web-app-title" content="Remind">
+  <link rel="apple-touch-icon" href="icons/apple-touch-icon.png?v=2">
 
   <!-- Favicon -->
-  <link rel="icon" type="image/png" href="favicon.png"/>
+  <link rel="icon" type="image/png" href="favicon.png?v=2"/>
 
-  <title>remind</title>
-  <link rel="manifest" href="manifest.json">
+  <title>Remind</title>
+  <link rel="manifest" href="manifest.json?v=2">
+
+  <!--
+    Mentre l'app si carica si vede la stessa schermata d'avvio di
+    Remind (logo al centro, nome in basso), nel tema scelto
+    nell'app. Sparisce al primo fotogramma di Flutter.
+  -->
+  <script>
+    (function () {
+      var mode = 'dark';
+      try {
+        var saved = localStorage.getItem('flutter.remind_theme_mode');
+        if (saved) {
+          var value = JSON.parse(saved);
+          if (value === 'light' || value === 'system') {
+            mode = value;
+          }
+        }
+      } catch (error) {}
+      var dark = mode === 'dark' ||
+        (mode === 'system' && window.matchMedia &&
+          window.matchMedia('(prefers-color-scheme: dark)').matches);
+      document.documentElement.className = dark ? 'dark' : 'light';
+    })();
+  </script>
+  <style>
+
+    @font-face {
+      font-family: 'RemindSplash';
+      src: url('assets/assets/fonts/Roboto-Bold.ttf');
+      font-weight: 700;
+    }
+    html, body {
+      margin: 0;
+      height: 100%;
+      background: #232323;
+    }
+    html.light, html.light body {
+      background: #F2EFF4;
+    }
+    #remind-splash {
+      position: fixed;
+      inset: 0;
+    }
+    #remind-splash .logo {
+      position: absolute;
+      left: 50%;
+      top: 50%;
+      width: 78px;
+      height: 78px;
+      margin: -39px 0 0 -39px;
+      border-radius: 24px;
+      background: #705789;
+      display: flex;
+      align-items: center;
+      justify-content: center;
+    }
+    #remind-splash .name {
+      position: absolute;
+      left: 0;
+      right: 0;
+      bottom: 70px;
+      text-align: center;
+      font-family: 'RemindSplash', 'Roboto', sans-serif;
+      font-weight: 700;
+      font-style: italic;
+      font-size: 20px;
+      letter-spacing: -0.2px;
+      color: #DADADA;
+    }
+    html.light #remind-splash .name {
+      color: #241F27;
+    }
+  </style>
 </head>
 <body>
+  <div id="remind-splash" aria-hidden="true">
+    <!-- Le stesse forme di lib/widgets/remind_icon.dart -->
+    <div class="logo"><svg width="42" height="42" viewBox="0 0 24 24" fill="none" stroke="#FFFFFF" stroke-width="1.7" stroke-linecap="round"><rect x="3.9" y="5.1" width="16.2" height="15.5" rx="3.7"/><path d="M3.9 10h16.2M8.4 3.2v3.2M15.6 3.2v3.2"/><circle cx="15.5" cy="15.7" r="1.6" fill="#FFFFFF" stroke="none"/></svg></div>
+    <div class="name">Remind</div>
+  </div>
+  <script>
+    window.addEventListener('flutter-first-frame', function () {
+      var splash = document.getElementById('remind-splash');
+      if (splash) {
+        splash.remove();
+      }
+    });
+  </script>
   <!--
     You can customize the "flutter_bootstrap.js" script.
     This is useful to provide a custom configuration to the Flutter loader

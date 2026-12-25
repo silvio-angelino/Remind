@@ -6,8 +6,9 @@ import 'package:supabase_flutter/supabase_flutter.dart';
 import '../services/account_approval_notice_service.dart';
 import '../state/app_state.dart';
 import '../theme/app_colors.dart';
+import '../widgets/common.dart';
 import 'auth_screens.dart';
-import 'shell_screen.dart';
+import 'tutorial_screen.dart';
 
 class PendingApprovalScreen extends StatefulWidget {
   const PendingApprovalScreen({super.key});
@@ -45,8 +46,32 @@ class _PendingApprovalScreenState extends State<PendingApprovalScreen>
     super.dispose();
   }
 
-  Future<void> _checkStatus() async {
-    if (_checking || _navigating || !mounted) return;
+  /// Chi controlla di persona riceve sempre una risposta, anche quando non
+  /// è cambiato niente.
+  Future<void> _checkNow() async {
+    final status = await _checkStatus();
+    final message = switch (status) {
+      'pending' => 'Il responsabile non ha ancora approvato il tuo account.',
+      'rejected' => 'La richiesta risulta ancora rifiutata.',
+      _ => null,
+    };
+    if (!mounted || message == null) {
+      return;
+    }
+    ScaffoldMessenger.of(context)
+      ..hideCurrentSnackBar()
+      ..showSnackBar(SnackBar(content: Text(message)));
+  }
+
+  Future<String?>? _running;
+
+  /// Lo stato detto dal server, o null se non ha risposto (o se si sta già
+  /// entrando). Un controllo già partito vale anche per chi lo chiede ora.
+  Future<String?> _checkStatus() =>
+      _running ??= _readStatus().whenComplete(() => _running = null);
+
+  Future<String?> _readStatus() async {
+    if (_navigating || _leaving || !mounted) return null;
     setState(() {
       _checking = true;
       _error = null;
@@ -55,27 +80,30 @@ class _PendingApprovalScreenState extends State<PendingApprovalScreen>
     try {
       final client = Supabase.instance.client;
       if (client.auth.currentUser == null) {
-        if (!mounted) return;
+        if (!mounted) return null;
         Navigator.of(context).pushAndRemoveUntil(
           MaterialPageRoute(builder: (_) => const WelcomeScreen()),
           (_) => false,
         );
-        return;
+        return null;
       }
 
       final result = await client.rpc('remind_my_link_status_v2');
-      if (!mounted) return;
-      final map = result is Map ? Map<String, dynamic>.from(result) :
-          <String, dynamic>{};
+      if (!mounted || _leaving) return null;
+      final map = result is Map
+          ? Map<String, dynamic>.from(result)
+          : <String, dynamic>{};
       final status = map['status']?.toString() ?? 'none';
 
       if (status == 'approved') {
         _navigating = true;
         final loaded = await AppScope.of(context).loadCurrentUserData();
-        if (!mounted) return;
+        if (!mounted) return null;
         if (!loaded) {
           _navigating = false;
-          throw StateError('L’account è approvato, ma non è stato possibile caricare i dati. Riprova.');
+          throw Exception(
+            'L’account è approvato, ma non è stato possibile caricare i dati. Riprova.',
+          );
         }
         // La conferma rimane disponibile anche se non sono consentite le push.
         try {
@@ -85,7 +113,9 @@ class _PendingApprovalScreenState extends State<PendingApprovalScreen>
               context: context,
               builder: (dialogContext) => AlertDialog(
                 title: const Text('Account approvato'),
-                content: const Text('Il responsabile ha approvato il tuo account. Ora puoi accedere a Remind.'),
+                content: const Text(
+                  'Il responsabile ha approvato il tuo account. Ora puoi accedere a Remind.',
+                ),
                 actions: [
                   TextButton(
                     onPressed: () => Navigator.pop(dialogContext),
@@ -98,42 +128,61 @@ class _PendingApprovalScreenState extends State<PendingApprovalScreen>
         } catch (_) {
           // Un avviso temporaneamente indisponibile non deve impedire l'accesso.
         }
-        if (!mounted) return;
+        if (!mounted) return null;
+        final next = await screenAfterLogin(AppScope.of(context));
+        if (!mounted) return null;
         Navigator.of(context).pushAndRemoveUntil(
-          MaterialPageRoute(builder: (_) => const ShellScreen()),
+          MaterialPageRoute(builder: (_) => next),
           (_) => false,
         );
-        return;
+        return null;
       }
 
       setState(() {
         _status = status;
         final reason = map['rejection_reason']?.toString().trim();
-        _rejectionReason = status == 'rejected' && reason != null && reason.isNotEmpty
+        _rejectionReason =
+            status == 'rejected' && reason != null && reason.isNotEmpty
             ? reason
             : null;
       });
+      return status;
     } catch (error) {
-      if (!mounted) return;
-      setState(() => _error = error.toString().replaceFirst('Exception: ', ''));
+      if (!mounted || _leaving) return null;
+      setState(
+        () => _error = friendlyErrorMessage(
+          error,
+          fallback: 'Non è stato possibile controllare lo stato. Riprova.',
+        ),
+      );
+      return null;
     } finally {
       if (mounted) setState(() => _checking = false);
     }
   }
 
+  bool _leaving = false;
+
   Future<void> _logout() async {
-    if (_checking) return;
+    // Un controllo in corso non trattiene chi vuole uscire.
+    if (_navigating || _leaving) return;
+    setState(() => _leaving = true);
     try {
-      await Supabase.instance.client.auth.signOut();
+      await signOutOfRemind();
       if (!mounted) return;
-      AppScope.of(context).clearRemoteData();
       Navigator.of(context).pushAndRemoveUntil(
         MaterialPageRoute(builder: (_) => const WelcomeScreen()),
         (_) => false,
       );
     } catch (error) {
       if (!mounted) return;
-      setState(() => _error = 'Disconnessione non riuscita: $error');
+      setState(() {
+        _leaving = false;
+        _error = friendlyErrorMessage(
+          error,
+          fallback: 'Disconnessione non riuscita. Riprova.',
+        );
+      });
     }
   }
 
@@ -142,11 +191,12 @@ class _PendingApprovalScreenState extends State<PendingApprovalScreen>
     final isRejected = _status == 'rejected';
     final isDark = Theme.of(context).brightness == Brightness.dark;
     final muted = isDark ? AppColors.textSecondary : const Color(0xFF625B68);
-    return Scaffold(
-      appBar: AppBar(title: const Text('Verifica account'), automaticallyImplyLeading: false),
+    return HeaderPage(
+      title: 'Verifica account',
+      showBack: false,
       body: SafeArea(
         child: RefreshIndicator(
-          onRefresh: _checkStatus,
+          onRefresh: _checkNow,
           child: ListView(
             physics: const AlwaysScrollableScrollPhysics(),
             padding: const EdgeInsets.fromLTRB(24, 60, 24, 32),
@@ -156,7 +206,9 @@ class _PendingApprovalScreenState extends State<PendingApprovalScreen>
                   radius: 43,
                   backgroundColor: AppColors.purple.withValues(alpha: 0.12),
                   child: Icon(
-                    isRejected ? Icons.info_outline_rounded : Icons.hourglass_top_rounded,
+                    isRejected
+                        ? Icons.info_outline_rounded
+                        : Icons.hourglass_top_rounded,
                     size: 39,
                     color: isDark ? AppColors.lightPurple : AppColors.purple,
                   ),
@@ -166,7 +218,10 @@ class _PendingApprovalScreenState extends State<PendingApprovalScreen>
               Text(
                 isRejected ? 'Richiesta rifiutata' : 'Registrazione in attesa',
                 textAlign: TextAlign.center,
-                style: const TextStyle(fontSize: 25, fontWeight: FontWeight.w800),
+                style: const TextStyle(
+                  fontSize: 25,
+                  fontWeight: FontWeight.w800,
+                ),
               ),
               const SizedBox(height: 14),
               Text(
@@ -186,27 +241,50 @@ class _PendingApprovalScreenState extends State<PendingApprovalScreen>
               ],
               const SizedBox(height: 28),
               if (_error != null) ...[
-                Text(_error!, textAlign: TextAlign.center,
-                    style: const TextStyle(color: Colors.redAccent)),
+                Text(
+                  _error!,
+                  textAlign: TextAlign.center,
+                  style: TextStyle(
+                    fontSize: 14,
+                    height: 1.4,
+                    color: destructiveColorOf(context),
+                  ),
+                ),
                 const SizedBox(height: 14),
               ],
               FilledButton.icon(
-                onPressed: _checking ? null : _checkStatus,
+                onPressed: _checking ? null : _checkNow,
                 icon: _checking
-                    ? const SizedBox(width: 17, height: 17, child: CircularProgressIndicator(strokeWidth: 2, color: Colors.white))
+                    ? const SizedBox(
+                        width: 17,
+                        height: 17,
+                        child: CircularProgressIndicator(
+                          strokeWidth: 2,
+                          color: Colors.white,
+                        ),
+                      )
                     : const Icon(Icons.refresh_rounded),
-                label: Text(isRejected ? 'Aggiorna stato' : 'Controlla approvazione'),
+                label: Text(
+                  isRejected ? 'Aggiorna stato' : 'Controlla approvazione',
+                ),
                 style: FilledButton.styleFrom(
                   backgroundColor: AppColors.buttonPurple,
                   minimumSize: const Size.fromHeight(52),
                 ),
               ),
               const SizedBox(height: 16),
-              Text('Il controllo viene effettuato anche automaticamente quando apri l’app.',
-                  textAlign: TextAlign.center,
-                  style: TextStyle(fontSize: 12, color: muted)),
+              Text(
+                'Il controllo viene effettuato anche automaticamente quando apri l’app.',
+                textAlign: TextAlign.center,
+                style: TextStyle(fontSize: 13.5, color: muted),
+              ),
               const SizedBox(height: 18),
-              TextButton(onPressed: _logout, child: const Text('Esci dall’account')),
+              TextButton(
+                onPressed: _leaving ? null : _logout,
+                child: Text(
+                  _leaving ? 'Uscita in corso…' : 'Esci dall’account',
+                ),
+              ),
             ],
           ),
         ),

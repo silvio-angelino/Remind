@@ -23,7 +23,10 @@
     <application
         android:label="Remind"
         android:name="${applicationName}"
-        android:icon="@mipmap/ic_launcher">
+        android:icon="@mipmap/ic_launcher"
+        android:allowBackup="false"
+        android:fullBackupContent="false"
+        android:dataExtractionRules="@xml/data_extraction_rules">
 
         <!-- ================================================== -->
         <!-- ACTIVITY PRINCIPALE                                -->
@@ -63,6 +66,23 @@
         <meta-data
             android:name="flutterEmbedding"
             android:value="2" />
+
+        <!-- ================================================== -->
+        <!-- AVVISI (FCM)                                       -->
+        <!-- Icona bianca, colore di Remind e canale con suono  -->
+        <!-- ================================================== -->
+
+        <meta-data
+            android:name="com.google.firebase.messaging.default_notification_icon"
+            android:resource="@drawable/ic_notification" />
+
+        <meta-data
+            android:name="com.google.firebase.messaging.default_notification_color"
+            android:resource="@color/remind_purple" />
+
+        <meta-data
+            android:name="com.google.firebase.messaging.default_notification_channel_id"
+            android:value="remind_assignment_reminders" />
 
         <!-- ================================================== -->
         <!-- NOTIFICHE PROGRAMMATE                              -->

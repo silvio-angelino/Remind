@@ -1,7 +1,7 @@
 name: remind
 description: Remind - incarichi e promemoria della congregazione.
 publish_to: 'none'
-version: 1.0.0+1
+version: 1.0.3+4
 
 environment:
   sdk: '>=3.8.0 <4.0.0'
@@ -20,6 +20,9 @@ dependencies:
   flutter_timezone: ^5.1.1
   firebase_core: ^4.15.0
   firebase_messaging: ^16.7.0
+  # Lo stesso client già usato da Supabase, con un tempo massimo per le
+  # richieste (e il server finto nei test).
+  http: ^1.6.0
 
 dev_dependencies:
   flutter_test:
@@ -30,12 +33,23 @@ dev_dependencies:
 flutter:
   uses-material-design: true
 
+  # Font dell'app incluso nel pacchetto: titoli e testi usano lo
+  # stesso carattere su ogni telefono (con i grassetti veri).
+  fonts:
+    - family: Roboto
+      fonts:
+        - asset: assets/fonts/Roboto-Regular.ttf
+        - asset: assets/fonts/Roboto-Medium.ttf
+          weight: 500
+        - asset: assets/fonts/Roboto-Bold.ttf
+          weight: 700
+
 flutter_launcher_icons:
   android: true
   ios: true
-  image_path: "assets/icon/Icona_calendario_bianca_su_viola-removebg-preview.png"
-  image_path_ios: "assets/icon/remind_ios_app_icon_1024.png"
+  image_path: "assets/icon/remind_icona_1024.png"
+  image_path_ios: "assets/icon/remind_icona_1024.png"
   remove_alpha_ios: true
   background_color_ios: "#705789"
   adaptive_icon_background: "#705789"
-  adaptive_icon_foreground: "assets/icon/Icona_calendario_bianca_su_viola-removebg-preview.png"
+  adaptive_icon_foreground: "assets/icon/remind_icona_primo_piano_1024.png"

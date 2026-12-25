@@ -5,517 +5,242 @@ import 'package:supabase_flutter/supabase_flutter.dart';
 import '../state/app_state.dart';
 
 import '../theme/app_colors.dart';
+import '../widgets/common.dart';
 
 bool _isDarkTheme(BuildContext context) =>
-
     Theme.of(context).brightness == Brightness.dark;
 
 Color _pageBackground(BuildContext context) =>
-
     Theme.of(context).scaffoldBackgroundColor;
 
 Color _surfaceColor(BuildContext context) =>
-
     _isDarkTheme(context) ? AppColors.surface : const Color(0xFFFFFFFF);
 
-Color _surfaceAltColor(BuildContext context) =>
-
-    _isDarkTheme(context) ? AppColors.surfaceAlt : const Color(0xFFF3EFF5);
-
 Color _secondaryTextColor(BuildContext context) =>
-
     _isDarkTheme(context) ? AppColors.textSecondary : const Color(0xFF6E6872);
 
 Color _accentColor(BuildContext context) =>
-
     _isDarkTheme(context) ? AppColors.lightPurple : AppColors.purple;
 
-Color _borderColor(BuildContext context, {double darkAlpha = 0.07}) =>
-
-    _isDarkTheme(context)
-
-        ? Colors.white.withValues(alpha: darkAlpha)
-
-        : const Color(0xFFD9CFDE);
-
-Color _dividerColor(BuildContext context) =>
-
-    _isDarkTheme(context)
-
-        ? const Color(0xFF353535)
-
-        : const Color(0xFFE6DFE9);
-
-Color _infoSurfaceColor(BuildContext context) =>
-
-    _isDarkTheme(context)
-
-        ? const Color(0xFF29242E)
-
-        : const Color(0xFFF5EFF8);
-
-Color _infoTextColor(BuildContext context) =>
-
-    _isDarkTheme(context)
-
-        ? const Color(0xFFD9D2DE)
-
-        : const Color(0xFF413B45);
-
 InputDecoration _adaptiveFieldDecoration(
-
   BuildContext context, {
-
   required String hint,
-
 }) {
-
-  final border = OutlineInputBorder(
-
-    borderRadius: BorderRadius.circular(16),
-
-    borderSide: BorderSide(color: _borderColor(context)),
-
+  OutlineInputBorder outline(Color color, double width) => OutlineInputBorder(
+    borderRadius: BorderRadius.circular(12),
+    borderSide: BorderSide(color: color, width: width),
   );
 
   return InputDecoration(
-
     hintText: hint,
-
     hintStyle: TextStyle(color: _secondaryTextColor(context)),
-
     filled: true,
-
-    fillColor: _surfaceAltColor(context),
-
-    contentPadding: const EdgeInsets.symmetric(horizontal: 15, vertical: 15),
-
-    border: border,
-
-    enabledBorder: border,
-
-    focusedBorder: OutlineInputBorder(
-
-      borderRadius: BorderRadius.circular(16),
-
-      borderSide: BorderSide(color: _accentColor(context), width: 1.2),
-
-    ),
-
+    fillColor: _surfaceColor(context),
+    contentPadding: const EdgeInsets.symmetric(horizontal: 16, vertical: 16),
+    border: outline(Colors.transparent, 0),
+    enabledBorder: outline(Colors.transparent, 0),
+    focusedBorder: outline(_accentColor(context), 1.5),
   );
-
 }
 
 class AccountDetailsScreen extends StatefulWidget {
-
   const AccountDetailsScreen({super.key});
 
   @override
-
   State<AccountDetailsScreen> createState() => _AccountDetailsScreenState();
-
 }
 
 class _AccountDetailsScreenState extends State<AccountDetailsScreen> {
-
   final SupabaseClient _client = Supabase.instance.client;
 
   bool _loadingRequest = true;
 
   Map<String, dynamic>? _pendingRequest;
 
+  /// L'ultima richiesta già esaminata, se è recente: com'è andata.
+  Map<String, dynamic>? _reviewedRequest;
+
   @override
-
   void initState() {
-
     super.initState();
 
     _loadPendingRequest();
-
   }
 
   Future<void> _loadPendingRequest() async {
-
     final user = _client.auth.currentUser;
+    Map<String, dynamic>? latest;
 
-    if (user == null) {
-
-      if (mounted) {
-
-        setState(() {
-
-          _loadingRequest = false;
-
-          _pendingRequest = null;
-
-        });
-
+    if (user != null) {
+      try {
+        // L'ultima richiesta: quella in attesa, oppure (se non ce n'è una)
+        // quella a cui il responsabile ha già risposto.
+        latest = await _client
+            .from('profile_change_requests')
+            .select(
+              'requested_first_name, requested_last_name, requested_email, '
+              'requested_at, status, reason, reviewed_at',
+            )
+            .eq('auth_user_id', user.id)
+            .inFilter('status', ['pending', 'approved', 'rejected'])
+            .order('requested_at', ascending: false)
+            .limit(1)
+            .maybeSingle();
+      } catch (_) {
+        // Restano i dati dell'account: la richiesta si vedrà più tardi.
       }
-
-      return;
-
     }
 
-    try {
+    if (!mounted) return;
 
-      final result = await _client
+    final pending = latest?['status'] == 'pending';
+    final reviewedAt = DateTime.tryParse(
+      latest?['reviewed_at']?.toString() ?? '',
+    );
+    final recent =
+        reviewedAt != null &&
+        DateTime.now().difference(reviewedAt) < const Duration(days: 14);
 
-          .from('profile_change_requests')
-
-          .select(
-
-            'id, requested_first_name, requested_last_name, requested_email, requested_at, status',
-
-          )
-
-          .eq('auth_user_id', user.id)
-
-          .eq('status', 'pending')
-
-          .maybeSingle();
-
-      if (!mounted) return;
-
-      setState(() {
-
-        _pendingRequest = result == null
-
-            ? null
-
-            : Map<String, dynamic>.from(result);
-
-        _loadingRequest = false;
-
-      });
-
-    } catch (_) {
-
-      if (!mounted) return;
-
-      setState(() {
-
-        _pendingRequest = null;
-
-        _loadingRequest = false;
-
-      });
-
-    }
-
+    setState(() {
+      _pendingRequest = pending ? latest : null;
+      _reviewedRequest = !pending && recent ? latest : null;
+      _loadingRequest = false;
+    });
   }
 
   Future<void> _openEditRequest(AppState state) async {
-
     final changed = await Navigator.of(context).push<bool>(
-
       MaterialPageRoute(
-
         builder: (_) => ProfileChangeRequestScreen(
-
           initialName:
-
-              _pendingRequest?['requested_first_name']?.toString() ?? state.name,
+              _pendingRequest?['requested_first_name']?.toString() ??
+              state.name,
 
           initialSurname:
-
-              _pendingRequest?['requested_last_name']?.toString() ?? state.surname,
+              _pendingRequest?['requested_last_name']?.toString() ??
+              state.surname,
 
           initialEmail:
-
               _pendingRequest?['requested_email']?.toString() ?? state.email,
 
           editingPendingRequest: _pendingRequest != null,
-
         ),
-
       ),
-
     );
 
     if (changed == true) {
-
       await _loadPendingRequest();
-
     }
-
   }
 
   @override
-
   Widget build(BuildContext context) {
-
     final state = AppScope.of(context);
 
-    final reminderCount = [
-
-      state.notify7Days,
-
-      state.notify1Day,
-
-      state.notifySameDay,
-
-    ].where((value) => value).length;
-
     return Scaffold(
-
       backgroundColor: _pageBackground(context),
 
-      appBar: AppBar(
-
-        backgroundColor: AppColors.purple,
-
-        foregroundColor: Colors.white,
-
-        title: const Text(
-
-          'Il mio account',
-
-          style: TextStyle(fontWeight: FontWeight.w800),
-
-        ),
-
-      ),
-
-      body: SafeArea(
-
-        top: false,
-
-        child: RefreshIndicator(
-
-          onRefresh: _loadPendingRequest,
-
-          child: ListView(
-
-            physics: const AlwaysScrollableScrollPhysics(
-
-              parent: BouncingScrollPhysics(),
-
-            ),
-
-            padding: const EdgeInsets.fromLTRB(22, 24, 22, 38),
-
-            children: [
-
-              _IdentityHeader(state: state),
-
-              const SizedBox(height: 24),
-
-              const _SectionTitle('Dati personali'),
-
-              const SizedBox(height: 10),
-
-              _AdaptiveCard(
-
-                padding: const EdgeInsets.symmetric(
-
-                  horizontal: 16,
-
-                  vertical: 4,
-
-                ),
-
-                child: Column(
-
-                  children: [
-
-                    _DetailRow(
-
-                      icon: Icons.badge_outlined,
-
-                      label: 'Nome e cognome',
-
-                      value: state.fullName,
-
-                    ),
-
-                    Divider(height: 1, color: _dividerColor(context)),
-
-                    _DetailRow(
-
-                      icon: Icons.mail_outline_rounded,
-
-                      label: 'E-mail',
-
-                      value: state.email.isEmpty ? 'Non disponibile' : state.email,
-
-                    ),
-
-                    Divider(height: 1, color: _dividerColor(context)),
-
-                    _DetailRow(
-
-                      icon: Icons.groups_outlined,
-
-                      label: 'Congregazione',
-
-                      value: state.congregation,
-
-                    ),
-
-                    Divider(height: 1, color: _dividerColor(context)),
-
-                    _DetailRow(
-
-                      icon: Icons.verified_user_outlined,
-
-                      label: 'Tipo di profilo',
-
-                      value: _roleLabel(state.role),
-
-                    ),
-
-                  ],
-
-                ),
-
-              ),
-
-              const SizedBox(height: 13),
-
-              SizedBox(
-
-                width: double.infinity,
-
-                height: 52,
-
-                child: FilledButton.icon(
-
-                  onPressed: _loadingRequest ? null : () => _openEditRequest(state),
-
-                  style: FilledButton.styleFrom(
-
-                    backgroundColor: AppColors.buttonPurple,
-
-                    foregroundColor: Colors.white,
-
-                    shape: RoundedRectangleBorder(
-
-                      borderRadius: BorderRadius.circular(16),
-
-                    ),
-
-                  ),
-
-                  icon: const Icon(Icons.edit_outlined, size: 19),
-
-                  label: Text(
-
-                    _pendingRequest == null
-
-                        ? 'Richiedi modifica dati'
-
-                        : 'Modifica richiesta',
-
-                    style: const TextStyle(fontWeight: FontWeight.w700),
-
-                  ),
-
-                ),
-
-              ),
-
-              if (_loadingRequest) ...[
-
-                const SizedBox(height: 24),
-
-                const Center(
-
-                  child: SizedBox(
-
-                    width: 22,
-
-                    height: 22,
-
-                    child: CircularProgressIndicator(strokeWidth: 2),
-
-                  ),
-
-                ),
-
-              ] else if (_pendingRequest != null) ...[
-
-                const SizedBox(height: 24),
-
-                _PendingRequestCard(request: _pendingRequest!),
-
-              ],
-
-              const SizedBox(height: 28),
-
-              const _SectionTitle('Il tuo Remind'),
-
-              const SizedBox(height: 10),
-
-              Row(
-
-                children: [
-
-                  Expanded(
-
-                    child: _StatCard(
-
-                      icon: Icons.event_available_outlined,
-
-                      value: state.upcomingAssignments.length,
-
-                      label: 'Incarichi',
-
-                    ),
-
-                  ),
-
-                  const SizedBox(width: 10),
-
-                  Expanded(
-
-                    child: _StatCard(
-
-                      icon: Icons.bookmark_outline_rounded,
-
-                      value: state.upcomingPersonalEvents.length,
-
-                      label: 'Personali',
-
-                    ),
-
-                  ),
-
-                  const SizedBox(width: 10),
-
-                  Expanded(
-
-                    child: _StatCard(
-
-                      icon: Icons.notifications_none_rounded,
-
-                      value: reminderCount,
-
-                      label: 'Avvisi',
-
-                    ),
-
-                  ),
-
-                ],
-
-              ),
-
-            ],
-
+      body: HeaderSafeArea(
+        child: HeaderScrollView(
+          onRefresh: () async {
+            await Future.wait([
+              _loadPendingRequest(),
+              state.loadCurrentUserData(),
+            ]);
+          },
+          header: PageHeader(
+            title: 'Il mio account',
+            onBack: () => Navigator.of(context).pop(),
           ),
-
+          body: Padding(
+            padding: const EdgeInsets.fromLTRB(20, 24, 20, 38),
+            child: Column(
+              crossAxisAlignment: CrossAxisAlignment.stretch,
+              children: [
+                _IdentityHeader(state: state),
+                const SizedBox(height: 26),
+                GroupedSection(
+                  title: 'Dati personali',
+                  dividerIndent: GroupedRow.iconIndent,
+                  children: [
+                    _DetailRow(
+                      icon: Icons.badge_outlined,
+                      label: 'Nome e cognome',
+                      value: state.fullName,
+                    ),
+                    _DetailRow(
+                      icon: Icons.mail_outline_rounded,
+                      label: 'E-mail',
+                      value: state.email.isEmpty
+                          ? 'Non disponibile'
+                          : state.email,
+                    ),
+                    _DetailRow(
+                      icon: Icons.groups_outlined,
+                      label: 'Congregazione',
+                      value: state.congregation,
+                    ),
+                    _DetailRow(
+                      icon: Icons.verified_user_outlined,
+                      label: 'Tipo di profilo',
+                      value: _roleLabel(state.role),
+                    ),
+                  ],
+                ),
+                const SizedBox(height: 14),
+                SizedBox(
+                  width: double.infinity,
+                  height: 52,
+                  child: FilledButton.icon(
+                    onPressed: _loadingRequest
+                        ? null
+                        : () => _openEditRequest(state),
+                    style: FilledButton.styleFrom(
+                      backgroundColor: AppColors.buttonPurple,
+                      foregroundColor: Colors.white,
+                      elevation: 0,
+                      shape: RoundedRectangleBorder(
+                        borderRadius: BorderRadius.circular(kCardRadius),
+                      ),
+                    ),
+                    icon: const Icon(Icons.edit_outlined, size: 19),
+                    label: Text(
+                      _pendingRequest == null
+                          ? 'Richiedi modifica dati'
+                          : 'Modifica richiesta',
+                      style: const TextStyle(
+                        fontSize: 16,
+                        fontWeight: FontWeight.w600,
+                      ),
+                    ),
+                  ),
+                ),
+                if (_loadingRequest) ...[
+                  const SizedBox(height: 24),
+                  const Center(
+                    child: SizedBox(
+                      width: 22,
+                      height: 22,
+                      child: CircularProgressIndicator(strokeWidth: 2),
+                    ),
+                  ),
+                ] else if (_pendingRequest != null) ...[
+                  const SizedBox(height: 24),
+                  _RequestCard(request: _pendingRequest!),
+                ] else if (_reviewedRequest != null) ...[
+                  const SizedBox(height: 24),
+                  _RequestCard(request: _reviewedRequest!),
+                ],
+              ],
+            ),
+          ),
         ),
-
       ),
-
     );
-
   }
-
 }
 
 class ProfileChangeRequestScreen extends StatefulWidget {
-
   final String initialName;
 
   final String initialSurname;
@@ -525,7 +250,6 @@ class ProfileChangeRequestScreen extends StatefulWidget {
   final bool editingPendingRequest;
 
   const ProfileChangeRequestScreen({
-
     super.key,
 
     required this.initialName,
@@ -535,21 +259,15 @@ class ProfileChangeRequestScreen extends StatefulWidget {
     required this.initialEmail,
 
     required this.editingPendingRequest,
-
   });
 
   @override
-
   State<ProfileChangeRequestScreen> createState() =>
-
       _ProfileChangeRequestScreenState();
-
 }
 
 class _ProfileChangeRequestScreenState
-
     extends State<ProfileChangeRequestScreen> {
-
   late final TextEditingController _name;
 
   late final TextEditingController _surname;
@@ -561,9 +279,7 @@ class _ProfileChangeRequestScreenState
   String? _error;
 
   @override
-
   void initState() {
-
     super.initState();
 
     _name = TextEditingController(text: widget.initialName);
@@ -571,13 +287,10 @@ class _ProfileChangeRequestScreenState
     _surname = TextEditingController(text: widget.initialSurname);
 
     _email = TextEditingController(text: widget.initialEmail);
-
   }
 
   @override
-
   void dispose() {
-
     _name.dispose();
 
     _surname.dispose();
@@ -585,18 +298,14 @@ class _ProfileChangeRequestScreenState
     _email.dispose();
 
     super.dispose();
-
   }
 
   bool _validEmail(String value) {
-
     return RegExp(r'^[^\s@]+@[^\s@]+\.[^\s@]+$').hasMatch(value);
-
   }
 
   Future<void> _submit() async {
-
-    FocusScope.of(context).unfocus();
+    closeKeyboard();
 
     final name = _name.text.trim();
 
@@ -605,185 +314,76 @@ class _ProfileChangeRequestScreenState
     final email = _email.text.trim().toLowerCase();
 
     if (name.length < 2 || surname.length < 2 || !_validEmail(email)) {
-
       setState(() {
-
         _error = 'Controlla nome, cognome e indirizzo e-mail.';
-
       });
 
       return;
-
     }
 
     setState(() {
-
       _saving = true;
 
       _error = null;
-
     });
 
     try {
-
       await Supabase.instance.client.rpc(
-
         'remind_request_profile_change_v1',
 
         params: {
-
           'p_first_name': name,
 
           'p_last_name': surname,
 
           'p_email': email,
-
         },
-
       );
 
       if (!mounted) return;
 
       ScaffoldMessenger.of(context).showSnackBar(
-
-        const SnackBar(
-
-          content: Text('Richiesta inviata all’amministratore.'),
-
-        ),
-
+        const SnackBar(content: Text('Richiesta inviata al responsabile.')),
       );
-
-      Navigator.pop(context, true);
-
+      if (ModalRoute.of(context)?.isCurrent == true) {
+        Navigator.pop(context, true);
+      }
     } catch (error) {
-
       if (!mounted) return;
 
       setState(() {
-
         _saving = false;
 
-        _error = error
-
-            .toString()
-
-            .replaceFirst('PostgrestException(message: ', '')
-
-            .replaceFirst('Exception: ', '');
-
+        _error = friendlyErrorMessage(
+          error,
+          fallback: 'Non è stato possibile inviare la richiesta. Riprova.',
+        );
       });
-
     }
-
   }
 
   @override
-
   Widget build(BuildContext context) {
-
-    return Scaffold(
-
+    return HeaderPage(
       backgroundColor: _pageBackground(context),
-
-      appBar: AppBar(
-
-        backgroundColor: AppColors.purple,
-
-        foregroundColor: Colors.white,
-
-        title: Text(
-
-          widget.editingPendingRequest
-
-              ? 'Modifica richiesta'
-
-              : 'Modifica i tuoi dati',
-
-          style: const TextStyle(fontWeight: FontWeight.w800),
-
-        ),
-
-      ),
+      title: widget.editingPendingRequest
+          ? 'Modifica richiesta'
+          : 'Modifica i tuoi dati',
 
       body: SafeArea(
-
         top: false,
 
         child: SingleChildScrollView(
-
           physics: const BouncingScrollPhysics(),
 
           padding: const EdgeInsets.fromLTRB(22, 24, 22, 34),
 
           child: Column(
-
             crossAxisAlignment: CrossAxisAlignment.start,
 
             children: [
-
-              Container(
-
-                width: double.infinity,
-
-                padding: const EdgeInsets.all(15),
-
-                decoration: BoxDecoration(
-
-                  color: _infoSurfaceColor(context),
-
-                  borderRadius: BorderRadius.circular(17),
-
-                  border: Border.all(
-
-                    color: _accentColor(context).withValues(alpha: 0.18),
-
-                  ),
-
-                ),
-
-                child: Row(
-
-                  crossAxisAlignment: CrossAxisAlignment.start,
-
-                  children: [
-
-                    Icon(
-
-                      Icons.admin_panel_settings_outlined,
-
-                      size: 20,
-
-                      color: _accentColor(context),
-
-                    ),
-
-                    const SizedBox(width: 11),
-
-                    Expanded(
-
-                      child: Text(
-
-                        'La modifica non sarà immediata. Un amministratore dovrà controllarla e approvarla.',
-
-                        style: TextStyle(
-
-                          fontSize: 13,
-
-                          height: 1.4,
-
-                          color: _infoTextColor(context),
-
-                        ),
-
-                      ),
-
-                    ),
-
-                  ],
-
-                ),
-
+              const FootnoteText(
+                'La modifica non è immediata: il responsabile la controlla e la approva.',
               ),
 
               const SizedBox(height: 24),
@@ -791,13 +391,11 @@ class _ProfileChangeRequestScreenState
               const _AdaptiveFieldLabel('Nome'),
 
               TextField(
-
                 controller: _name,
 
                 textCapitalization: TextCapitalization.words,
 
                 decoration: _adaptiveFieldDecoration(context, hint: 'Nome'),
-
               ),
 
               const SizedBox(height: 16),
@@ -805,13 +403,11 @@ class _ProfileChangeRequestScreenState
               const _AdaptiveFieldLabel('Cognome'),
 
               TextField(
-
                 controller: _surname,
 
                 textCapitalization: TextCapitalization.words,
 
                 decoration: _adaptiveFieldDecoration(context, hint: 'Cognome'),
-
               ),
 
               const SizedBox(height: 16),
@@ -819,7 +415,6 @@ class _ProfileChangeRequestScreenState
               const _AdaptiveFieldLabel('Indirizzo e-mail'),
 
               TextField(
-
                 controller: _email,
 
                 keyboardType: TextInputType.emailAddress,
@@ -828,124 +423,56 @@ class _ProfileChangeRequestScreenState
 
                 enableSuggestions: false,
 
-                decoration: _adaptiveFieldDecoration(context, hint: 'nome@email.it'),
-
+                decoration: _adaptiveFieldDecoration(
+                  context,
+                  hint: 'nome@email.it',
+                ),
               ),
 
               if (_error != null) ...[
-
                 const SizedBox(height: 12),
 
                 Text(
-
                   _error!,
 
                   style: TextStyle(
-
-                    fontSize: 12.5,
-
+                    fontSize: 14,
                     height: 1.4,
-
-                    color: _accentColor(context),
-
+                    fontWeight: FontWeight.w500,
+                    color: destructiveColorOf(context),
                   ),
-
                 ),
-
               ],
 
               const SizedBox(height: 28),
 
-              SizedBox(
-
-                width: double.infinity,
-
-                height: 54,
-
-                child: FilledButton(
-
-                  onPressed: _saving ? null : _submit,
-
-                  style: FilledButton.styleFrom(
-
-                    backgroundColor: AppColors.buttonPurple,
-
-                    foregroundColor: Colors.white,
-
-                    shape: RoundedRectangleBorder(
-
-                      borderRadius: BorderRadius.circular(17),
-
-                    ),
-
-                  ),
-
-                  child: _saving
-
-                      ? const SizedBox(
-
-                          width: 21,
-
-                          height: 21,
-
-                          child: CircularProgressIndicator(
-
-                            strokeWidth: 2,
-
-                            color: Colors.white,
-
-                          ),
-
-                        )
-
-                      : const Text(
-
-                          'Invia per approvazione',
-
-                          style: TextStyle(fontWeight: FontWeight.w700),
-
-                        ),
-
-                ),
-
+              PrimaryButton(
+                text: 'Invia per approvazione',
+                loading: _saving,
+                onPressed: _submit,
               ),
-
             ],
-
           ),
-
         ),
-
       ),
-
     );
-
   }
-
 }
 
 class _IdentityHeader extends StatelessWidget {
-
   final AppState state;
 
   const _IdentityHeader({required this.state});
 
   @override
-
   Widget build(BuildContext context) {
-
     final initials =
-
         '${state.name.isNotEmpty ? state.name[0] : ''}${state.surname.isNotEmpty ? state.surname[0] : ''}'
-
             .toUpperCase();
 
     return Row(
-
       children: [
-
         Container(
-
           width: 58,
 
           height: 58,
@@ -953,61 +480,45 @@ class _IdentityHeader extends StatelessWidget {
           alignment: Alignment.center,
 
           decoration: BoxDecoration(
-
             color: AppColors.buttonPurple,
 
-            borderRadius: BorderRadius.circular(19),
-
+            shape: BoxShape.circle,
           ),
 
           child: Text(
-
             initials,
 
             style: const TextStyle(
-
               fontSize: 19,
 
               fontWeight: FontWeight.w800,
 
               color: Colors.white,
-
             ),
-
           ),
-
         ),
 
         const SizedBox(width: 14),
 
         Expanded(
-
           child: Column(
-
             crossAxisAlignment: CrossAxisAlignment.start,
 
             children: [
-
               Text(
-
                 state.fullName,
 
                 style: const TextStyle(
-
                   fontSize: 22,
 
-                  fontWeight: FontWeight.w800,
-
+                  fontWeight: FontWeight.w700,
                   letterSpacing: -0.3,
-
                 ),
-
               ),
 
               const SizedBox(height: 4),
 
               Text(
-
                 state.email,
 
                 maxLines: 1,
@@ -1015,517 +526,192 @@ class _IdentityHeader extends StatelessWidget {
                 overflow: TextOverflow.ellipsis,
 
                 style: TextStyle(
-
                   fontSize: 13,
 
                   color: _secondaryTextColor(context),
-
                 ),
-
               ),
-
             ],
-
           ),
-
         ),
-
       ],
-
     );
-
   }
-
 }
 
-class _PendingRequestCard extends StatelessWidget {
-
+/// La richiesta di modifica: in attesa, oppure com'è andata.
+class _RequestCard extends StatelessWidget {
   final Map<String, dynamic> request;
 
-  const _PendingRequestCard({required this.request});
+  const _RequestCard({required this.request});
 
-  @override
-
-  Widget build(BuildContext context) {
-
-    final requestedAt = DateTime.tryParse(
-
-      request['requested_at']?.toString() ?? '',
-
-    )?.toLocal();
-
-    final dateLabel = requestedAt == null
-
+  static String? _dateLabel(Object? value) {
+    final date = DateTime.tryParse(value?.toString() ?? '')?.toLocal();
+    return date == null
         ? null
-
-        : '${requestedAt.day.toString().padLeft(2, '0')}/'
-
-            '${requestedAt.month.toString().padLeft(2, '0')}/'
-
-            '${requestedAt.year}';
-
-    return Container(
-
-      width: double.infinity,
-
-      padding: const EdgeInsets.all(16),
-
-      decoration: BoxDecoration(
-
-        color: _infoSurfaceColor(context),
-
-        borderRadius: BorderRadius.circular(19),
-
-        border: Border.all(
-
-          color: _accentColor(context).withValues(alpha: 0.18),
-
-        ),
-
-      ),
-
-      child: Column(
-
-        crossAxisAlignment: CrossAxisAlignment.start,
-
-        children: [
-
-          Row(
-
-            children: [
-
-              Icon(
-
-                Icons.schedule_rounded,
-
-                size: 19,
-
-                color: _accentColor(context),
-
-              ),
-
-              const SizedBox(width: 9),
-
-              const Expanded(
-
-                child: Text(
-
-                  'Modifica in attesa di approvazione',
-
-                  style: TextStyle(
-
-                    fontSize: 14,
-
-                    fontWeight: FontWeight.w700,
-
-                  ),
-
-                ),
-
-              ),
-
-            ],
-
-          ),
-
-          const SizedBox(height: 12),
-
-          Text(
-
-            '${request['requested_first_name'] ?? ''} '
-
-            '${request['requested_last_name'] ?? ''}'.trim(),
-
-            style: const TextStyle(
-
-              fontSize: 14,
-
-              fontWeight: FontWeight.w600,
-
-            ),
-
-          ),
-
-          const SizedBox(height: 3),
-
-          Text(
-
-            request['requested_email']?.toString() ?? '',
-
-            style: TextStyle(
-
-              fontSize: 12.5,
-
-              color: _secondaryTextColor(context),
-
-            ),
-
-          ),
-
-          if (dateLabel != null) ...[
-
-            const SizedBox(height: 9),
-
-            Text(
-
-              'Richiesta inviata il $dateLabel',
-
-              style: TextStyle(
-
-                fontSize: 11.5,
-
-                color: _secondaryTextColor(context),
-
-              ),
-
-            ),
-
-          ],
-
-        ],
-
-      ),
-
-    );
-
+        : '${date.day.toString().padLeft(2, '0')}/'
+              '${date.month.toString().padLeft(2, '0')}/'
+              '${date.year}';
   }
 
+  @override
+  Widget build(BuildContext context) {
+    final secondary = TextStyle(
+      fontSize: 13.5,
+      height: 1.4,
+      color: _secondaryTextColor(context),
+    );
+    final status = request['status']?.toString();
+    final sentAt = _dateLabel(request['requested_at']);
+    final reason = request['reason']?.toString().trim() ?? '';
+    final email = request['requested_email']?.toString().trim() ?? '';
+
+    final (IconData icon, String title) = switch (status) {
+      'approved' => (Icons.check_circle_outline_rounded, 'Dati aggiornati'),
+      'rejected' => (Icons.info_outline_rounded, 'Modifica non approvata'),
+      _ => (Icons.schedule_rounded, 'Modifica in attesa di approvazione'),
+    };
+
+    return Container(
+      width: double.infinity,
+      padding: const EdgeInsets.all(16),
+      decoration: cardDecoration(context),
+      child: Column(
+        crossAxisAlignment: CrossAxisAlignment.start,
+        children: [
+          Row(
+            children: [
+              Icon(icon, size: 19, color: _accentColor(context)),
+              const SizedBox(width: 9),
+              Expanded(
+                child: Text(
+                  title,
+                  style: const TextStyle(
+                    fontSize: 15,
+                    fontWeight: FontWeight.w700,
+                  ),
+                ),
+              ),
+            ],
+          ),
+          const SizedBox(height: 12),
+          Text(
+            '${request['requested_first_name'] ?? ''} '
+                    '${request['requested_last_name'] ?? ''}'
+                .trim(),
+            style: const TextStyle(fontSize: 15, fontWeight: FontWeight.w600),
+          ),
+          if (email.isNotEmpty) ...[
+            const SizedBox(height: 3),
+            Text(email, style: secondary),
+          ],
+          if (status == 'rejected') ...[
+            const SizedBox(height: 9),
+            Text(
+              reason.isEmpty
+                  ? 'Per saperne di più, parlane con il responsabile.'
+                  : 'Motivo: $reason',
+              style: secondary,
+            ),
+          ] else if (status != 'approved' && sentAt != null) ...[
+            const SizedBox(height: 9),
+            Text('Richiesta inviata il $sentAt', style: secondary),
+          ],
+        ],
+      ),
+    );
+  }
 }
 
 class _DetailRow extends StatelessWidget {
-
   final IconData icon;
-
   final String label;
-
   final String value;
 
   const _DetailRow({
-
     required this.icon,
-
     required this.label,
-
     required this.value,
-
   });
 
   @override
-
   Widget build(BuildContext context) {
-
-    return Padding(
-
-      padding: const EdgeInsets.symmetric(vertical: 12),
-
-      child: Row(
-
-        children: [
-
-          Container(
-
-            width: 38,
-
-            height: 38,
-
-            decoration: BoxDecoration(
-
-              color: _surfaceAltColor(context),
-
-              borderRadius: BorderRadius.circular(12),
-
+    return Semantics(
+      label: '$label: $value',
+      excludeSemantics: true,
+      child: Padding(
+        padding: const EdgeInsets.fromLTRB(16, 11, 16, 12),
+        child: Row(
+          children: [
+            SizedBox(
+              width: 26,
+              child: Icon(icon, size: 22, color: _accentColor(context)),
             ),
-
-            child: Icon(
-
-              icon,
-
-              size: 19,
-
-              color: _accentColor(context),
-
-            ),
-
-          ),
-
-          const SizedBox(width: 12),
-
-          Expanded(
-
-            child: Column(
-
-              crossAxisAlignment: CrossAxisAlignment.start,
-
-              children: [
-
-                Text(
-
-                  label,
-
-                  style: TextStyle(
-
-                    fontSize: 11.5,
-
-                    color: _secondaryTextColor(context),
-
+            const SizedBox(width: 14),
+            Expanded(
+              child: Column(
+                crossAxisAlignment: CrossAxisAlignment.start,
+                children: [
+                  Text(
+                    label,
+                    style: TextStyle(
+                      fontSize: 13,
+                      color: _secondaryTextColor(context),
+                    ),
                   ),
-
-                ),
-
-                const SizedBox(height: 3),
-
-                Text(
-
-                  value,
-
-                  style: const TextStyle(
-
-                    fontSize: 14.5,
-
-                    fontWeight: FontWeight.w600,
-
+                  const SizedBox(height: 2),
+                  Text(
+                    value,
+                    style: TextStyle(
+                      fontSize: 16,
+                      fontWeight: FontWeight.w500,
+                      color: primaryTextColorOf(context),
+                    ),
                   ),
-
-                ),
-
-              ],
-
+                ],
+              ),
             ),
-
-          ),
-
-        ],
-
+          ],
+        ),
       ),
-
     );
-
   }
-
-}
-
-class _StatCard extends StatelessWidget {
-
-  final IconData icon;
-
-  final int value;
-
-  final String label;
-
-  const _StatCard({
-
-    required this.icon,
-
-    required this.value,
-
-    required this.label,
-
-  });
-
-  @override
-
-  Widget build(BuildContext context) {
-
-    return Container(
-
-      padding: const EdgeInsets.fromLTRB(12, 13, 10, 12),
-
-      decoration: BoxDecoration(
-
-        color: _surfaceColor(context),
-
-        borderRadius: BorderRadius.circular(17),
-
-        border: Border.all(color: _borderColor(context)),
-
-      ),
-
-      child: Column(
-
-        crossAxisAlignment: CrossAxisAlignment.start,
-
-        children: [
-
-          Icon(
-
-            icon,
-
-            size: 19,
-
-            color: _accentColor(context),
-
-          ),
-
-          const SizedBox(height: 10),
-
-          Text(
-
-            '$value',
-
-            style: const TextStyle(
-
-              fontSize: 20,
-
-              fontWeight: FontWeight.w800,
-
-            ),
-
-          ),
-
-          const SizedBox(height: 2),
-
-          Text(
-
-            label,
-
-            maxLines: 1,
-
-            overflow: TextOverflow.ellipsis,
-
-            style: TextStyle(
-
-              fontSize: 11,
-
-              color: _secondaryTextColor(context),
-
-            ),
-
-          ),
-
-        ],
-
-      ),
-
-    );
-
-  }
-
-}
-
-class _SectionTitle extends StatelessWidget {
-
-  final String text;
-
-  const _SectionTitle(this.text);
-
-  @override
-
-  Widget build(BuildContext context) {
-
-    return Text(
-
-      text,
-
-      style: const TextStyle(
-
-        fontSize: 18,
-
-        fontWeight: FontWeight.w800,
-
-        letterSpacing: -0.15,
-
-      ),
-
-    );
-
-  }
-
 }
 
 class _AdaptiveFieldLabel extends StatelessWidget {
-
   final String text;
 
   const _AdaptiveFieldLabel(this.text);
 
   @override
-
   Widget build(BuildContext context) {
-
     return Padding(
-
       padding: const EdgeInsets.only(bottom: 7),
 
       child: Text(
-
         text,
 
         style: TextStyle(
-
           fontSize: 13,
 
           fontWeight: FontWeight.w700,
 
           color: _secondaryTextColor(context),
-
         ),
-
       ),
-
     );
-
   }
-
-}
-
-class _AdaptiveCard extends StatelessWidget {
-
-  final Widget child;
-
-  final EdgeInsetsGeometry padding;
-
-  const _AdaptiveCard({
-
-    required this.child,
-
-    this.padding = const EdgeInsets.all(16),
-
-  });
-
-  @override
-
-  Widget build(BuildContext context) {
-
-    return Container(
-
-      width: double.infinity,
-
-      padding: padding,
-
-      decoration: BoxDecoration(
-
-        color: _surfaceColor(context),
-
-        borderRadius: BorderRadius.circular(18),
-
-        border: Border.all(color: _borderColor(context)),
-
-      ),
-
-      child: child,
-
-    );
-
-  }
-
 }
 
 String _roleLabel(String role) {
-
   switch (role) {
-
     case 'admin':
-
       return 'Amministratore';
 
     case 'responsible':
-
       return 'Responsabile';
 
     default:
-
       return 'Membro';
-
   }
-
 }

@@ -2,6 +2,7 @@ import 'package:flutter/material.dart';
 import 'package:supabase_flutter/supabase_flutter.dart';
 
 import '../theme/app_colors.dart';
+import '../widgets/common.dart';
 
 bool _isDarkTheme(BuildContext context) =>
     Theme.of(context).brightness == Brightness.dark;
@@ -12,13 +13,11 @@ Color _pageBackground(BuildContext context) =>
 Color _surfaceColor(BuildContext context) =>
     _isDarkTheme(context) ? AppColors.surface : Colors.white;
 
-Color _iconSurfaceColor(BuildContext context) => _isDarkTheme(context)
-    ? const Color(0xFF2C2830)
-    : const Color(0xFFF0EAF3);
+Color _iconSurfaceColor(BuildContext context) =>
+    _isDarkTheme(context) ? const Color(0xFF2C2830) : const Color(0xFFF0EAF3);
 
-Color _secondaryTextColor(BuildContext context) => _isDarkTheme(context)
-    ? AppColors.textSecondary
-    : const Color(0xFF6E6872);
+Color _secondaryTextColor(BuildContext context) =>
+    _isDarkTheme(context) ? AppColors.textSecondary : const Color(0xFF6E6872);
 
 Color _accentColor(BuildContext context) =>
     _isDarkTheme(context) ? AppColors.lightPurple : AppColors.purple;
@@ -74,42 +73,37 @@ class _AdminIssueReportsScreenState extends State<AdminIssueReportsScreen> {
         _reports = loaded;
         _loading = false;
       });
-    } catch (_) {
+    } catch (error) {
       if (!mounted) return;
 
       setState(() {
         _loading = false;
-        _error = 'Non sono riuscito a caricare le segnalazioni.';
+        _error = friendlyErrorMessage(
+          error,
+          fallback: 'Non è stato possibile caricare le segnalazioni. Riprova.',
+        );
       });
     }
   }
 
-  Future<void> _setResolved(
-    Map<String, dynamic> report,
-    bool resolved,
-  ) async {
+  Future<void> _setResolved(Map<String, dynamic> report, bool resolved) async {
     final id = report['id']?.toString();
     if (id == null || id.isEmpty) return;
 
     try {
       await _client.rpc(
         'admin_set_issue_report_status_v1',
-        params: {
-          'p_report_id': id,
-          'p_resolved': resolved,
-        },
+        params: {'p_report_id': id, 'p_resolved': resolved},
       );
 
       await _load();
-    } catch (_) {
+    } catch (error) {
       if (!mounted) return;
 
-      ScaffoldMessenger.of(context).showSnackBar(
-        const SnackBar(
-          content: Text(
-            'Non sono riuscito ad aggiornare la segnalazione.',
-          ),
-        ),
+      showFriendlyErrorSnackBar(
+        context,
+        error,
+        fallback: 'Non è stato possibile aggiornare la segnalazione. Riprova.',
       );
     }
   }
@@ -117,36 +111,18 @@ class _AdminIssueReportsScreenState extends State<AdminIssueReportsScreen> {
   @override
   Widget build(BuildContext context) {
     final open = _reports.where((e) => e['status'] == 'open').toList();
-    final resolved =
-        _reports.where((e) => e['status'] == 'resolved').toList();
+    final resolved = _reports.where((e) => e['status'] == 'resolved').toList();
 
-    return Scaffold(
+    return HeaderPage(
       backgroundColor: _pageBackground(context),
-      appBar: AppBar(
-        backgroundColor: AppColors.purple,
-        foregroundColor: Colors.white,
-        title: const Text(
-          'Segnalazioni',
-          style: TextStyle(
-            fontWeight: FontWeight.w800,
-          ),
-        ),
-        actions: [
-          IconButton(
-            onPressed: _loading ? null : _load,
-            icon: const Icon(
-              Icons.refresh_rounded,
-            ),
-          ),
-        ],
+      title: 'Segnalazioni',
+      trailing: IconButton(
+        tooltip: 'Aggiorna',
+        onPressed: _loading ? null : _load,
+        icon: const Icon(Icons.refresh_rounded),
       ),
-      body: SafeArea(
-        top: false,
-        child: _body(
-          open,
-          resolved,
-        ),
-      ),
+
+      body: SafeArea(top: false, child: _body(open, resolved)),
     );
   }
 
@@ -156,9 +132,7 @@ class _AdminIssueReportsScreenState extends State<AdminIssueReportsScreen> {
   ) {
     if (_loading) {
       return Center(
-        child: CircularProgressIndicator(
-          color: _accentColor(context),
-        ),
+        child: CircularProgressIndicator(color: _accentColor(context)),
       );
     }
 
@@ -178,15 +152,10 @@ class _AdminIssueReportsScreenState extends State<AdminIssueReportsScreen> {
               Text(
                 _error!,
                 textAlign: TextAlign.center,
-                style: TextStyle(
-                  color: _secondaryTextColor(context),
-                ),
+                style: TextStyle(color: _secondaryTextColor(context)),
               ),
               const SizedBox(height: 16),
-              FilledButton(
-                onPressed: _load,
-                child: const Text('Riprova'),
-              ),
+              FilledButton(onPressed: _load, child: const Text('Riprova')),
             ],
           ),
         ),
@@ -208,15 +177,11 @@ class _AdminIssueReportsScreenState extends State<AdminIssueReportsScreen> {
               const SizedBox(height: 13),
               const Text(
                 'Nessuna segnalazione',
-                style: TextStyle(
-                  fontSize: 19,
-                  fontWeight: FontWeight.w800,
-                ),
+                style: TextStyle(fontSize: 19, fontWeight: FontWeight.w800),
               ),
               const SizedBox(height: 6),
               Text(
-                'Quando un utente segnala un malfunzionamento '
-                'comparirà qui.',
+                'Quando qualcuno segnala un problema, comparirà qui.',
                 textAlign: TextAlign.center,
                 style: TextStyle(
                   height: 1.45,
@@ -237,17 +202,9 @@ class _AdminIssueReportsScreenState extends State<AdminIssueReportsScreen> {
         physics: const AlwaysScrollableScrollPhysics(
           parent: BouncingScrollPhysics(),
         ),
-        padding: const EdgeInsets.fromLTRB(
-          18,
-          22,
-          18,
-          38,
-        ),
+        padding: const EdgeInsets.fromLTRB(18, 22, 18, 38),
         children: [
-          _Summary(
-            openCount: open.length,
-            resolvedCount: resolved.length,
-          ),
+          _Summary(openCount: open.length, resolvedCount: resolved.length),
           const SizedBox(height: 24),
           if (open.isNotEmpty) ...[
             const _SectionTitle('Da gestire'),
@@ -256,27 +213,20 @@ class _AdminIssueReportsScreenState extends State<AdminIssueReportsScreen> {
               _ReportCard(
                 report: report,
                 resolved: false,
-                onAction: () => _setResolved(
-                  report,
-                  true,
-                ),
+                onAction: () => _setResolved(report, true),
               ),
               const SizedBox(height: 10),
             ],
           ],
           if (resolved.isNotEmpty) ...[
-            if (open.isNotEmpty)
-              const SizedBox(height: 16),
+            if (open.isNotEmpty) const SizedBox(height: 16),
             const _SectionTitle('Risolte'),
             const SizedBox(height: 10),
             for (final report in resolved) ...[
               _ReportCard(
                 report: report,
                 resolved: true,
-                onAction: () => _setResolved(
-                  report,
-                  false,
-                ),
+                onAction: () => _setResolved(report, false),
               ),
               const SizedBox(height: 10),
             ],
@@ -291,10 +241,7 @@ class _Summary extends StatelessWidget {
   final int openCount;
   final int resolvedCount;
 
-  const _Summary({
-    required this.openCount,
-    required this.resolvedCount,
-  });
+  const _Summary({required this.openCount, required this.resolvedCount});
 
   @override
   Widget build(BuildContext context) {
@@ -303,9 +250,7 @@ class _Summary extends StatelessWidget {
       decoration: BoxDecoration(
         color: _surfaceColor(context),
         borderRadius: BorderRadius.circular(20),
-        border: Border.all(
-          color: _borderColor(context),
-        ),
+        border: Border.all(color: _borderColor(context)),
       ),
       child: Row(
         children: [
@@ -328,9 +273,9 @@ class _Summary extends StatelessWidget {
                 ),
                 const SizedBox(height: 3),
                 Text(
-                  '$resolvedCount risolte',
+                  resolvedCount == 1 ? '1 risolta' : '$resolvedCount risolte',
                   style: TextStyle(
-                    fontSize: 12.5,
+                    fontSize: 13.5,
                     color: _secondaryTextColor(context),
                   ),
                 ),
@@ -352,10 +297,7 @@ class _SectionTitle extends StatelessWidget {
   Widget build(BuildContext context) {
     return Text(
       text,
-      style: const TextStyle(
-        fontSize: 18,
-        fontWeight: FontWeight.w800,
-      ),
+      style: const TextStyle(fontSize: 18, fontWeight: FontWeight.w800),
     );
   }
 }
@@ -373,9 +315,7 @@ class _ReportCard extends StatelessWidget {
 
   String _dateLabel() {
     final raw = report['created_at']?.toString();
-    final date = raw == null
-        ? null
-        : DateTime.tryParse(raw)?.toLocal();
+    final date = raw == null ? null : DateTime.tryParse(raw)?.toLocal();
 
     if (date == null) return '';
 
@@ -398,9 +338,7 @@ class _ReportCard extends StatelessWidget {
       decoration: BoxDecoration(
         color: _surfaceColor(context),
         borderRadius: BorderRadius.circular(19),
-        border: Border.all(
-          color: _borderColor(context),
-        ),
+        border: Border.all(color: _borderColor(context)),
       ),
       child: Column(
         crossAxisAlignment: CrossAxisAlignment.start,
@@ -415,9 +353,7 @@ class _ReportCard extends StatelessWidget {
                   borderRadius: BorderRadius.circular(12),
                 ),
                 child: Icon(
-                  resolved
-                      ? Icons.check_rounded
-                      : Icons.bug_report_outlined,
+                  resolved ? Icons.check_rounded : Icons.bug_report_outlined,
                   color: _accentColor(context),
                   size: 20,
                 ),
@@ -436,49 +372,32 @@ class _ReportCard extends StatelessWidget {
                     ),
                     const SizedBox(height: 2),
                     Text(
-                      email.isNotEmpty ? email : _dateLabel(),
-                      maxLines: 1,
-                      overflow: TextOverflow.ellipsis,
+                      [
+                        email,
+                        _dateLabel(),
+                      ].where((part) => part.isNotEmpty).join('\n'),
                       style: TextStyle(
-                        fontSize: 11.5,
+                        fontSize: 13,
                         color: _secondaryTextColor(context),
                       ),
                     ),
                   ],
                 ),
               ),
-              if (email.isNotEmpty)
-                Text(
-                  _dateLabel(),
-                  style: TextStyle(
-                    fontSize: 10.5,
-                    color: _secondaryTextColor(context),
-                  ),
-                ),
             ],
           ),
           const SizedBox(height: 14),
-          Text(
-            message,
-            style: const TextStyle(
-              fontSize: 13.5,
-              height: 1.48,
-            ),
-          ),
+          Text(message, style: const TextStyle(fontSize: 13.5, height: 1.48)),
           const SizedBox(height: 15),
           Align(
             alignment: Alignment.centerRight,
             child: TextButton.icon(
               onPressed: onAction,
               icon: Icon(
-                resolved
-                    ? Icons.refresh_rounded
-                    : Icons.check_rounded,
+                resolved ? Icons.refresh_rounded : Icons.check_rounded,
                 size: 18,
               ),
-              label: Text(
-                resolved ? 'Riapri' : 'Segna come risolto',
-              ),
+              label: Text(resolved ? 'Riapri' : 'Segna come risolta'),
               style: TextButton.styleFrom(
                 foregroundColor: _accentColor(context),
               ),

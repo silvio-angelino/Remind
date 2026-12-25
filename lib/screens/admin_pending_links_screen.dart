@@ -2,6 +2,9 @@ import 'package:flutter/material.dart';
 import 'package:supabase_flutter/supabase_flutter.dart';
 
 import '../theme/app_colors.dart';
+import '../utils/date_labels.dart';
+import '../widgets/common.dart';
+import '../widgets/member_picker.dart';
 
 class AdminPendingLinksScreen extends StatefulWidget {
   final List<Map<String, dynamic>> members;
@@ -9,7 +12,8 @@ class AdminPendingLinksScreen extends StatefulWidget {
   const AdminPendingLinksScreen({super.key, required this.members});
 
   @override
-  State<AdminPendingLinksScreen> createState() => _AdminPendingLinksScreenState();
+  State<AdminPendingLinksScreen> createState() =>
+      _AdminPendingLinksScreenState();
 }
 
 class _AdminPendingLinksScreenState extends State<AdminPendingLinksScreen> {
@@ -19,6 +23,9 @@ class _AdminPendingLinksScreenState extends State<AdminPendingLinksScreen> {
   String? _error;
   List<Map<String, dynamic>> _requests = [];
 
+  /// Richieste rifiutate: se è stato uno sbaglio, si approvano da qui.
+  List<Map<String, dynamic>> _rejected = [];
+
   @override
   void initState() {
     super.initState();
@@ -26,114 +33,77 @@ class _AdminPendingLinksScreenState extends State<AdminPendingLinksScreen> {
   }
 
   Future<void> _load() async {
-    setState(() { _loading = true; _error = null; });
+    setState(() {
+      _loading = true;
+      _error = null;
+    });
     try {
       final rows = await _client.rpc('remind_admin_pending_links_v2');
       if (!mounted) return;
       setState(() {
         _requests = (rows as List)
-            .map((row) => Map<String, dynamic>.from(row as Map)).toList();
+            .map((row) => Map<String, dynamic>.from(row as Map))
+            .toList();
       });
+      await _loadRejected();
     } catch (error) {
       if (!mounted) return;
-      setState(() => _error = error.toString());
+      setState(
+        () => _error = friendlyErrorMessage(
+          error,
+          fallback: 'Non è stato possibile caricare le registrazioni.',
+        ),
+      );
     } finally {
       if (mounted) setState(() => _loading = false);
     }
   }
 
-  String _memberName(Map<String, dynamic> member) {
-    final first = member['first_name']?.toString() ?? '';
-    final last = member['last_name']?.toString() ?? '';
-    return '$first $last'.trim();
-  }
-
-  Future<String?> _selectMember() async {
-    final members = [...widget.members]..sort((a, b) =>
-      _memberName(a).toLowerCase().compareTo(_memberName(b).toLowerCase()));
-    return showModalBottomSheet<String>(
-      context: context,
-      isScrollControlled: true,
-      showDragHandle: true,
-      builder: (sheetContext) {
-        var query = '';
-        return StatefulBuilder(
-          builder: (sheetContext, setSheetState) {
-            final filtered = members.where((member) =>
-              _memberName(member).toLowerCase().contains(query.toLowerCase().trim())
-            ).toList();
-            return SafeArea(
-              child: Padding(
-                padding: EdgeInsets.only(
-                  left: 18, right: 18, top: 8,
-                  bottom: MediaQuery.viewInsetsOf(sheetContext).bottom + 18,
-                ),
-                child: SizedBox(
-                  height: MediaQuery.sizeOf(sheetContext).height * 0.68,
-                  child: Column(
-                    children: [
-                      const Text('Seleziona la persona corretta',
-                          style: TextStyle(fontSize: 18, fontWeight: FontWeight.bold)),
-                      const SizedBox(height: 16),
-                      TextField(
-                        autofocus: true,
-                        decoration: const InputDecoration(
-                          prefixIcon: Icon(Icons.search_rounded),
-                          hintText: 'Cerca nome o cognome',
-                        ),
-                        onChanged: (value) => setSheetState(() => query = value),
-                      ),
-                      const SizedBox(height: 12),
-                      Expanded(
-                        child: ListView.builder(
-                          itemCount: filtered.length,
-                          itemBuilder: (_, index) {
-                            final member = filtered[index];
-                            return ListTile(
-                              title: Text(_memberName(member)),
-                              subtitle: member['service_group'] == null
-                                  ? null : Text('Gruppo ${member['service_group']}'),
-                              trailing: const Icon(Icons.chevron_right_rounded),
-                              onTap: () => Navigator.pop(
-                                sheetContext, member['id']?.toString(),
-                              ),
-                            );
-                          },
-                        ),
-                      ),
-                    ],
-                  ),
-                ),
-              ),
-            );
-          },
-        );
-      },
-    );
+  Future<void> _loadRejected() async {
+    try {
+      final rows = await _client.rpc('remind_admin_rejected_links_v1');
+      if (!mounted) return;
+      setState(() {
+        _rejected = [
+          if (rows is List)
+            for (final row in rows.whereType<Map>())
+              Map<String, dynamic>.from(row),
+        ];
+      });
+    } catch (_) {
+      // Il server non le elenca ancora: restano le richieste in attesa.
+    }
   }
 
   Future<void> _approve(Map<String, dynamic> request) async {
     if (_processingId != null) return;
-    final memberId = await _selectMember();
-    if (!mounted || memberId == null || memberId.isEmpty) return;
-    Map<String, dynamic>? member;
-    for (final candidate in widget.members) {
-      if (candidate['id']?.toString() == memberId) {
-        member = candidate;
-        break;
-      }
-    }
-    final selectedMember = member;
-    if (selectedMember == null) return;
-    final requestedName = '${request['requested_first_name'] ?? ''} ${request['requested_last_name'] ?? ''}'.trim();
+    final selectedMember = await pickMember(
+      context,
+      title: 'Chi è questa persona?',
+      members: widget.members,
+    );
+    final memberId = selectedMember?['id']?.toString() ?? '';
+    if (!mounted || selectedMember == null || memberId.isEmpty) return;
+    final requestedName =
+        '${request['requested_first_name'] ?? ''} ${request['requested_last_name'] ?? ''}'
+            .trim();
     final confirmed = await showDialog<bool>(
       context: context,
       builder: (dialogContext) => AlertDialog(
         title: const Text('Conferma identità'),
-        content: Text('Collegare l’account di $requestedName (${request['email'] ?? ''}) al componente ${_memberName(selectedMember)}?\n\nVerifica personalmente che sia la stessa persona prima di confermare.'),
+        content: Text(
+          'Collegare l’account di $requestedName (${request['email'] ?? ''}) a ${memberFullName(selectedMember)}?\n\n'
+          'Prima di confermare, accertati di persona che sia proprio lei.',
+        ),
         actions: [
-          TextButton(onPressed: () => Navigator.pop(dialogContext, false), child: const Text('Annulla')),
-          FilledButton(onPressed: () => Navigator.pop(dialogContext, true), child: const Text('Approva account')),
+          TextButton(
+            onPressed: () => Navigator.pop(dialogContext, false),
+            child: const Text('Annulla'),
+          ),
+          FilledButton(
+            onPressed: () => Navigator.pop(dialogContext, true),
+            child: const Text('Approva account'),
+          ),
         ],
       ),
     );
@@ -142,19 +112,30 @@ class _AdminPendingLinksScreenState extends State<AdminPendingLinksScreen> {
     if (requestId == null || requestId.isEmpty) return;
     setState(() => _processingId = requestId);
     try {
-      await _client.rpc('remind_admin_approve_link_v2', params: {
-        'p_request_id': requestId,
-        'p_member_id': memberId,
-      });
+      await _client.rpc(
+        'remind_admin_approve_link_v2',
+        params: {'p_request_id': requestId, 'p_member_id': memberId},
+      );
       if (!mounted) return;
       ScaffoldMessenger.of(context).showSnackBar(
-        const SnackBar(content: Text('Account approvato. La conferma sarà visualizzata nell’app dell’utente.')),
+        const SnackBar(
+          content: Text(
+            'Account approvato. Alla prossima apertura vedrà i suoi incarichi.',
+          ),
+        ),
       );
       await _load();
     } catch (error) {
       if (!mounted) return;
       ScaffoldMessenger.of(context).showSnackBar(
-        SnackBar(content: Text('Approvazione non riuscita: $error')),
+        SnackBar(
+          content: Text(
+            friendlyErrorMessage(
+              error,
+              fallback: 'Approvazione non riuscita. Riprova.',
+            ),
+          ),
+        ),
       );
     } finally {
       if (mounted) setState(() => _processingId = null);
@@ -218,7 +199,8 @@ class _AdminPendingLinksScreenState extends State<AdminPendingLinksScreen> {
             FilledButton(
               onPressed: () => Navigator.of(dialogContext).pop(true),
               style: FilledButton.styleFrom(
-                backgroundColor: const Color(0xFFB3261E),
+                backgroundColor: kDestructiveButtonColor,
+                foregroundColor: Colors.white,
               ),
               child: const Text('Conferma rifiuto'),
             ),
@@ -258,22 +240,41 @@ class _AdminPendingLinksScreenState extends State<AdminPendingLinksScreen> {
     } catch (error) {
       if (!mounted) return;
       ScaffoldMessenger.of(context).showSnackBar(
-        SnackBar(content: Text('Rifiuto non riuscito: $error')),
+        SnackBar(
+          content: Text(
+            friendlyErrorMessage(
+              error,
+              fallback: 'Rifiuto non riuscito. Riprova.',
+            ),
+          ),
+        ),
       );
     } finally {
       if (mounted) setState(() => _processingId = null);
     }
   }
 
+  /// "Richiesta il 14 dicembre alle 20:00", "Richiesta l’8 dicembre…".
+  static String _requestedOn(Object? value) {
+    final date = DateTime.tryParse(value?.toString() ?? '')?.toLocal();
+    if (date == null) {
+      return '';
+    }
+    final hh = date.hour.toString().padLeft(2, '0');
+    final mm = date.minute.toString().padLeft(2, '0');
+    return 'Richiesta ${theDayLabel(date.day)} ${italianMonths[date.month - 1]} alle $hh:$mm';
+  }
+
   @override
   Widget build(BuildContext context) {
-    final isDark = Theme.of(context).brightness == Brightness.dark;
-    return Scaffold(
-      appBar: AppBar(
-        title: const Text('Verifica registrazioni'),
-        actions: [IconButton(onPressed: _loading ? null : _load,
-            tooltip: 'Aggiorna', icon: const Icon(Icons.refresh_rounded))],
+    return HeaderPage(
+      title: 'Registrazioni',
+      trailing: IconButton(
+        onPressed: _loading ? null : _load,
+        tooltip: 'Aggiorna',
+        icon: const Icon(Icons.refresh_rounded),
       ),
+
       body: RefreshIndicator(
         onRefresh: _load,
         child: _loading && _requests.isEmpty
@@ -282,76 +283,148 @@ class _AdminPendingLinksScreenState extends State<AdminPendingLinksScreen> {
                 physics: const AlwaysScrollableScrollPhysics(),
                 padding: const EdgeInsets.all(18),
                 children: [
-                  Text('${_requests.length} richieste da verificare',
-                      style: const TextStyle(fontSize: 20, fontWeight: FontWeight.w700)),
-                  const SizedBox(height: 8),
-                  Text('Identifica e approva la persona corretta oppure rifiuta le richieste non valide. Le richieste rifiutate non resteranno in sospeso.',
-                      style: TextStyle(color: isDark ? AppColors.textSecondary : const Color(0xFF645C68))),
                   if (_error != null) ...[
+                    Text(
+                      _error!,
+                      style: TextStyle(color: destructiveColorOf(context)),
+                    ),
                     const SizedBox(height: 14),
-                    Text(_error!, style: const TextStyle(color: Colors.redAccent)),
                   ],
                   if (_requests.isEmpty) ...[
-                    const SizedBox(height: 32),
-                    const Center(child: Text('Nessuna richiesta in attesa.')),
-                  ],
-                  for (final request in _requests) ...[
-                    const SizedBox(height: 14),
-                    Card(
-                      child: Padding(
-                        padding: const EdgeInsets.all(16),
-                        child: Column(
-                          crossAxisAlignment: CrossAxisAlignment.start,
-                          children: [
-                            Text('${request['requested_first_name'] ?? ''} ${request['requested_last_name'] ?? ''}'.trim(),
-                                style: const TextStyle(fontWeight: FontWeight.w700, fontSize: 17)),
-                            const SizedBox(height: 6),
-                            Text(request['email']?.toString() ?? ''),
-                            const SizedBox(height: 14),
-                            SizedBox(
-                              width: double.infinity,
-                              child: FilledButton.icon(
-                                icon: _processingId == request['request_id']
-                                    ? const SizedBox(width: 16, height: 16,
-                                        child: CircularProgressIndicator(strokeWidth: 2, color: Colors.white))
-                                    : const Icon(Icons.verified_user_outlined),
-                                onPressed: _processingId != null ? null : () => _approve(request),
-                                label: const Text('Identifica e approva'),
-                                style: FilledButton.styleFrom(backgroundColor: AppColors.buttonPurple),
-                              ),
-                            ),
-                            const SizedBox(height: 10),
-                            SizedBox(
-                              width: double.infinity,
-                              child: OutlinedButton.icon(
-                                icon: _processingId == request['request_id']
-                                    ? const SizedBox(
-                                        width: 16,
-                                        height: 16,
-                                        child: CircularProgressIndicator(
-                                          strokeWidth: 2,
-                                        ),
-                                      )
-                                    : const Icon(Icons.person_remove_outlined),
-                                onPressed: _processingId != null
-                                    ? null
-                                    : () => _reject(request),
-                                label: const Text('Rifiuta richiesta'),
-                                style: OutlinedButton.styleFrom(
-                                  foregroundColor: const Color(0xFFB3261E),
-                                  side: const BorderSide(
-                                    color: Color(0xFFB3261E),
-                                  ),
-                                ),
-                              ),
-                            ),
-                          ],
-                        ),
+                    const SizedBox(height: 26),
+                    const Text(
+                      'Nessuna richiesta in attesa',
+                      textAlign: TextAlign.center,
+                      style: TextStyle(
+                        fontSize: 17,
+                        fontWeight: FontWeight.w700,
+                      ),
+                    ),
+                    const SizedBox(height: 6),
+                    Text(
+                      'Chi si registra con un nome che non è nell’elenco '
+                      'compare qui, per essere riconosciuto.',
+                      textAlign: TextAlign.center,
+                      style: TextStyle(
+                        fontSize: 14,
+                        height: 1.4,
+                        color: secondaryTextColorOf(context),
+                      ),
+                    ),
+                  ] else ...[
+                    Text(
+                      _requests.length == 1
+                          ? '1 richiesta da verificare'
+                          : '${_requests.length} richieste da verificare',
+                      style: const TextStyle(
+                        fontSize: 20,
+                        fontWeight: FontWeight.w700,
+                      ),
+                    ),
+                    const SizedBox(height: 8),
+                    Text(
+                      'Scegli dall’elenco chi è la persona e approvala, oppure '
+                      'rifiuta la richiesta.',
+                      style: TextStyle(
+                        height: 1.4,
+                        color: secondaryTextColorOf(context),
                       ),
                     ),
                   ],
+                  for (final request in _requests) ...[
+                    const SizedBox(height: 14),
+                    _requestCard(context, request),
+                  ],
+                  if (_rejected.isNotEmpty) ...[
+                    const SizedBox(height: 28),
+                    const SectionHeader('Rifiutate'),
+                    for (final request in _rejected) ...[
+                      const SizedBox(height: 10),
+                      _requestCard(context, request, rejected: true),
+                    ],
+                  ],
                 ],
               ),
+      ),
+    );
+  }
+
+  Widget _requestCard(
+    BuildContext context,
+    Map<String, dynamic> request, {
+    bool rejected = false,
+  }) {
+    return DecoratedBox(
+      decoration: cardDecoration(context),
+      child: Padding(
+        padding: const EdgeInsets.all(16),
+        child: Column(
+          crossAxisAlignment: CrossAxisAlignment.start,
+          children: [
+            Text(
+              '${request['requested_first_name'] ?? ''} ${request['requested_last_name'] ?? ''}'
+                  .trim(),
+              style: const TextStyle(fontWeight: FontWeight.w700, fontSize: 17),
+            ),
+            const SizedBox(height: 6),
+            Text(
+              [
+                request['email']?.toString() ?? '',
+                _requestedOn(request['requested_at']),
+              ].where((part) => part.isNotEmpty).join('\n'),
+              style: TextStyle(
+                height: 1.4,
+                color: secondaryTextColorOf(context),
+              ),
+            ),
+            const SizedBox(height: 14),
+            SizedBox(
+              width: double.infinity,
+              child: FilledButton.icon(
+                icon: _processingId == request['request_id']
+                    ? const SizedBox(
+                        width: 16,
+                        height: 16,
+                        child: CircularProgressIndicator(
+                          strokeWidth: 2,
+                          color: Colors.white,
+                        ),
+                      )
+                    : const Icon(Icons.verified_user_outlined),
+                onPressed: _processingId != null
+                    ? null
+                    : () => _approve(request),
+                label: const Text('Identifica e approva'),
+                style: FilledButton.styleFrom(
+                  backgroundColor: AppColors.buttonPurple,
+                ),
+              ),
+            ),
+            if (!rejected) ...[
+              const SizedBox(height: 10),
+              SizedBox(
+                width: double.infinity,
+                child: OutlinedButton.icon(
+                  icon: _processingId == request['request_id']
+                      ? const SizedBox(
+                          width: 16,
+                          height: 16,
+                          child: CircularProgressIndicator(strokeWidth: 2),
+                        )
+                      : const Icon(Icons.person_remove_outlined),
+                  onPressed: _processingId != null
+                      ? null
+                      : () => _reject(request),
+                  label: const Text('Rifiuta richiesta'),
+                  style: OutlinedButton.styleFrom(
+                    foregroundColor: destructiveColorOf(context),
+                    side: BorderSide(color: destructiveColorOf(context)),
+                  ),
+                ),
+              ),
+            ],
+          ],
+        ),
       ),
     );
   }

@@ -5,20 +5,20 @@ import '../state/app_state.dart';
 import 'auth_screens.dart';
 import 'shell_screen.dart';
 import 'pending_approval_screen.dart';
+import 'tutorial_screen.dart';
+
+import '../widgets/common.dart';
+import '../widgets/remind_icon.dart';
 import '../services/account_approval_notice_service.dart';
 
 class StartupScreen extends StatefulWidget {
-  const StartupScreen({
-    super.key,
-  });
+  const StartupScreen({super.key});
 
   @override
-  State<StartupScreen> createState() =>
-      _StartupScreenState();
+  State<StartupScreen> createState() => _StartupScreenState();
 }
 
-class _StartupScreenState
-    extends State<StartupScreen> {
+class _StartupScreenState extends State<StartupScreen> {
   Widget? _destination;
 
   bool _showLoadError = false;
@@ -29,22 +29,16 @@ class _StartupScreenState
   void initState() {
     super.initState();
 
-    WidgetsBinding.instance.addPostFrameCallback(
-      (_) {
-        _bootstrap(
-          showMinimumSplash: true,
-        );
-      },
-    );
+    WidgetsBinding.instance.addPostFrameCallback((_) {
+      _bootstrap(showMinimumSplash: true);
+    });
   }
 
   // ========================================================
   // AVVIO APP
   // ========================================================
 
-  Future<void> _bootstrap({
-    required bool showMinimumSplash,
-  }) async {
+  Future<void> _bootstrap({required bool showMinimumSplash}) async {
     if (_bootstrapping) {
       return;
     }
@@ -57,25 +51,18 @@ class _StartupScreenState
       });
     }
 
-    final minimumSplash =
-        showMinimumSplash
-            ? Future<void>.delayed(
-                const Duration(
-                  milliseconds: 1200,
-                ),
-              )
-            : Future<void>.value();
+    final minimumSplash = showMinimumSplash
+        ? Future<void>.delayed(const Duration(milliseconds: 1200))
+        : Future<void>.value();
 
     Widget? destination;
 
     bool loadFailed = false;
 
     try {
-      final client =
-          Supabase.instance.client;
+      final client = Supabase.instance.client;
 
-      final session =
-          client.auth.currentSession;
+      final session = client.auth.currentSession;
 
       // ====================================================
       // NESSUNA SESSIONE
@@ -85,8 +72,7 @@ class _StartupScreenState
       // ====================================================
 
       if (session == null) {
-        destination =
-            const WelcomeScreen();
+        destination = const WelcomeScreen();
       } else {
         // ==================================================
         // SESSIONE PRESENTE
@@ -101,14 +87,17 @@ class _StartupScreenState
         // ==================================================
 
         try {
-          final loaded =
-              await AppScope.of(
-            context,
-          ).loadCurrentUserData();
+          final state = AppScope.of(context);
+          final loaded = await state.loadCurrentUserData();
 
           if (loaded) {
-            destination =
-                const ShellScreen();
+            // Chi non ha ancora visto la guida (appena approvato, o app
+            // chiusa a metà) comincia da lì.
+            destination = await screenAfterLogin(state);
+          } else if (client.auth.currentSession == null) {
+            // La sessione non era più valida (per esempio la password è
+            // stata cambiata altrove): si accede di nuovo.
+            destination = const WelcomeScreen();
           } else {
             // Non confondere un profilo in attesa con un errore
             // di rete o con una sessione non valida.
@@ -130,16 +119,10 @@ class _StartupScreenState
       // NON deve cancellare la sessione.
       // ====================================================
 
-      final session =
-          Supabase
-              .instance
-              .client
-              .auth
-              .currentSession;
+      final session = Supabase.instance.client.auth.currentSession;
 
       if (session == null) {
-        destination =
-            const WelcomeScreen();
+        destination = const WelcomeScreen();
       } else {
         loadFailed = true;
       }
@@ -164,15 +147,13 @@ class _StartupScreenState
     }
 
     setState(() {
-      _destination =
-          destination ??
-              const WelcomeScreen();
+      _destination = destination ?? const WelcomeScreen();
 
       _showLoadError = false;
       _retrying = false;
     });
 
-    if (destination is ShellScreen) {
+    if (destination is ShellScreen || destination is TutorialScreen) {
       WidgetsBinding.instance.addPostFrameCallback((_) async {
         if (!mounted) return;
         try {
@@ -189,8 +170,7 @@ class _StartupScreenState
   // ========================================================
 
   Future<void> _retry() async {
-    if (_retrying ||
-        _bootstrapping) {
+    if (_retrying || _bootstrapping) {
       return;
     }
 
@@ -198,9 +178,7 @@ class _StartupScreenState
       _retrying = true;
     });
 
-    await _bootstrap(
-      showMinimumSplash: false,
-    );
+    await _bootstrap(showMinimumSplash: false);
   }
 
   // ========================================================
@@ -210,8 +188,7 @@ class _StartupScreenState
   // ========================================================
 
   Future<void> _logout() async {
-    if (_retrying ||
-        _bootstrapping) {
+    if (_retrying || _bootstrapping) {
       return;
     }
 
@@ -220,11 +197,8 @@ class _StartupScreenState
     });
 
     try {
-      await Supabase
-          .instance
-          .client
-          .auth
-          .signOut();
+      // I dati sul telefono si cancellano da soli all'uscita (main.dart).
+      await signOutOfRemind();
     } catch (_) {
       if (mounted) {
         setState(() {
@@ -239,13 +213,8 @@ class _StartupScreenState
       return;
     }
 
-    AppScope.of(
-      context,
-    ).clearRemoteData();
-
     setState(() {
-      _destination =
-          const WelcomeScreen();
+      _destination = const WelcomeScreen();
 
       _showLoadError = false;
       _retrying = false;
@@ -257,45 +226,26 @@ class _StartupScreenState
   // ========================================================
 
   @override
-  Widget build(
-    BuildContext context,
-  ) {
+  Widget build(BuildContext context) {
     Widget child;
 
     if (_destination != null) {
-      child =
-          _destination!;
+      child = _destination!;
     } else if (_showLoadError) {
-      child =
-          _StartupLoadErrorView(
-        retrying:
-            _retrying,
-        onRetry:
-            _retry,
-        onLogout:
-            _logout,
+      child = _StartupLoadErrorView(
+        retrying: _retrying,
+        onRetry: _retry,
+        onLogout: _logout,
       );
     } else {
-      child =
-          const _SplashView(
-        key:
-            ValueKey(
-          'remind-splash',
-        ),
-      );
+      child = const _SplashView(key: ValueKey('remind-splash'));
     }
 
     return AnimatedSwitcher(
-      duration:
-          const Duration(
-        milliseconds: 280,
-      ),
-      switchInCurve:
-          Curves.easeOut,
-      switchOutCurve:
-          Curves.easeIn,
-      child:
-          child,
+      duration: const Duration(milliseconds: 280),
+      switchInCurve: Curves.easeOut,
+      switchOutCurve: Curves.easeIn,
+      child: child,
     );
   }
 }
@@ -304,107 +254,51 @@ class _StartupScreenState
 // SPLASH SCREEN ORIGINALE
 // ==========================================================
 
-class _SplashView
-    extends StatelessWidget {
-  const _SplashView({
-    super.key,
-  });
+class _SplashView extends StatelessWidget {
+  const _SplashView({super.key});
 
   @override
-  Widget build(
-    BuildContext context,
-  ) {
-    final isDark =
-        Theme.of(context)
-                .brightness ==
-            Brightness.dark;
+  Widget build(BuildContext context) {
+    final isDark = Theme.of(context).brightness == Brightness.dark;
 
-    final backgroundColor =
-        isDark
-            ? const Color(
-                0xFF232323,
-              )
-            : Theme.of(context)
-                .scaffoldBackgroundColor;
+    final backgroundColor = isDark
+        ? const Color(0xFF232323)
+        : Theme.of(context).scaffoldBackgroundColor;
 
-    final remindColor =
-        isDark
-            ? const Color(
-                0xFFDADADA,
-              )
-            : const Color(
-                0xFF241F27,
-              );
+    final remindColor = isDark
+        ? const Color(0xFFDADADA)
+        : const Color(0xFF241F27);
 
     return Scaffold(
-      key:
-          const ValueKey(
-        'startup-splash',
-      ),
-      backgroundColor:
-          backgroundColor,
-      body:
-          SafeArea(
-        child:
-            Stack(
+      key: const ValueKey('startup-splash'),
+      backgroundColor: backgroundColor,
+      body: SafeArea(
+        child: Stack(
           children: [
             Center(
-              child:
-                  Container(
-                width:
-                    78,
-                height:
-                    78,
-                decoration:
-                    BoxDecoration(
-                  color:
-                      const Color(
-                    0xFF705789,
-                  ),
-                  borderRadius:
-                      BorderRadius
-                          .circular(
-                    24,
-                  ),
+              child: Container(
+                width: 78,
+                height: 78,
+                decoration: BoxDecoration(
+                  color: const Color(0xFF705789),
+                  borderRadius: BorderRadius.circular(24),
                 ),
-                child:
-                    const Icon(
-                  Icons
-                      .calendar_month_outlined,
-                  size:
-                      39,
-                  color:
-                      Colors.white,
-                ),
+                child: const Center(child: RemindIcon(size: 42)),
               ),
             ),
             Positioned(
-              left:
-                  0,
-              right:
-                  0,
-              bottom:
-                  70,
-              child:
-                  Text(
+              left: 0,
+              right: 0,
+              bottom: 70,
+              child: Text(
                 'Remind',
-                textAlign:
-                    TextAlign
-                        .center,
-                style:
-                    TextStyle(
-                  color:
-                      remindColor,
-                  fontSize:
-                      20,
-                  fontWeight:
-                      FontWeight
-                          .w600,
-                  fontStyle:
-                      FontStyle
-                          .italic,
-                  letterSpacing:
-                      -0.2,
+                textAlign: TextAlign.center,
+                style: TextStyle(
+                  color: remindColor,
+                  fontSize: 20,
+                  fontWeight: FontWeight.w600,
+                  fontStyle: FontStyle.italic,
+                  letterSpacing: -0.2,
                 ),
               ),
             ),
@@ -419,8 +313,7 @@ class _SplashView
 // ERRORE TEMPORANEO DI CARICAMENTO
 // ==========================================================
 
-class _StartupLoadErrorView
-    extends StatelessWidget {
+class _StartupLoadErrorView extends StatelessWidget {
   final bool retrying;
 
   final VoidCallback onRetry;
@@ -434,243 +327,67 @@ class _StartupLoadErrorView
   });
 
   @override
-  Widget build(
-    BuildContext context,
-  ) {
-    final isDark =
-        Theme.of(context)
-                .brightness ==
-            Brightness.dark;
-
-    final backgroundColor =
-        isDark
-            ? const Color(
-                0xFF232323,
-              )
-            : Theme.of(context)
-                .scaffoldBackgroundColor;
-
-    final primaryTextColor =
-        isDark
-            ? Colors.white
-            : const Color(
-                0xFF241F27,
-              );
-
-    final secondaryTextColor =
-        isDark
-            ? const Color(
-                0xFFBDB6C1,
-              )
-            : const Color(
-                0xFF726B76,
-              );
-
-    final surfaceColor =
-        isDark
-            ? const Color(
-                0xFF302D32,
-              )
-            : Colors.white;
-
+  Widget build(BuildContext context) {
     return Scaffold(
-      key:
-          const ValueKey(
-        'startup-load-error',
-      ),
-      backgroundColor:
-          backgroundColor,
-      body:
-          SafeArea(
-        child:
-            Padding(
-          padding:
-              const EdgeInsets
-                  .fromLTRB(
-            28,
-            28,
-            28,
-            24,
-          ),
-          child:
-              Column(
+      key: const ValueKey('startup-load-error'),
+      body: SafeArea(
+        child: FillOrScroll(
+          padding: const EdgeInsets.fromLTRB(28, 28, 28, 20),
+          child: Column(
             children: [
               const Spacer(),
-
-              // ==================================================
-              // ICONA
-              // ==================================================
-
               Container(
-                width:
-                    76,
-                height:
-                    76,
-                decoration:
-                    BoxDecoration(
-                  color:
-                      surfaceColor,
-                  borderRadius:
-                      BorderRadius
-                          .circular(
-                    24,
-                  ),
+                width: 76,
+                height: 76,
+                decoration: BoxDecoration(
+                  color: cardSurfaceColor(context),
+                  borderRadius: BorderRadius.circular(24),
                 ),
-                child:
-                    const Icon(
-                  Icons
-                      .cloud_off_outlined,
-                  size:
-                      35,
-                  color:
-                      Color(
-                    0xFF705789,
-                  ),
+                child: Icon(
+                  Icons.cloud_off_outlined,
+                  size: 35,
+                  color: accentColorOf(context),
                 ),
               ),
-
-              const SizedBox(
-                height:
-                    24,
-              ),
-
+              const SizedBox(height: 24),
               Text(
                 'Non riusciamo a caricare i tuoi dati',
-                textAlign:
-                    TextAlign
-                        .center,
-                style:
-                    TextStyle(
-                  fontSize:
-                      23,
-                  height:
-                      1.15,
-                  fontWeight:
-                      FontWeight
-                          .w700,
-                  color:
-                      primaryTextColor,
+                textAlign: TextAlign.center,
+                style: TextStyle(
+                  fontSize: 23,
+                  height: 1.15,
+                  fontWeight: FontWeight.w700,
+                  color: primaryTextColorOf(context),
                 ),
               ),
-
-              const SizedBox(
-                height:
-                    12,
-              ),
-
+              const SizedBox(height: 12),
               Text(
-                'La tua sessione è ancora attiva. '
-                'Potrebbe trattarsi di un problema temporaneo '
-                'di connessione o del servizio. Riprova tra poco.',
-                textAlign:
-                    TextAlign
-                        .center,
-                style:
-                    TextStyle(
-                  fontSize:
-                      14,
-                  height:
-                      1.5,
-                  color:
-                      secondaryTextColor,
+                'Forse manca la connessione, oppure il servizio non risponde. '
+                'Riprova tra poco.',
+                textAlign: TextAlign.center,
+                style: TextStyle(
+                  fontSize: 15,
+                  height: 1.45,
+                  color: secondaryTextColorOf(context),
                 ),
               ),
-
+              const SizedBox(height: 28),
               const Spacer(),
-
-              // ==================================================
-              // RIPROVA
-              // ==================================================
-
-              SizedBox(
-                width:
-                    double.infinity,
-                height:
-                    54,
-                child:
-                    FilledButton(
-                  onPressed:
-                      retrying
-                          ? null
-                          : onRetry,
-                  style:
-                      FilledButton
-                          .styleFrom(
-                    backgroundColor:
-                        const Color(
-                      0xFF705789,
-                    ),
-                    foregroundColor:
-                        Colors.white,
-                    shape:
-                        RoundedRectangleBorder(
-                      borderRadius:
-                          BorderRadius
-                              .circular(
-                        17,
-                      ),
-                    ),
-                  ),
-                  child:
-                      retrying
-                          ? const SizedBox(
-                              width:
-                                  22,
-                              height:
-                                  22,
-                              child:
-                                  CircularProgressIndicator(
-                                strokeWidth:
-                                    2,
-                                color:
-                                    Colors.white,
-                              ),
-                            )
-                          : const Text(
-                              'Riprova',
-                              style:
-                                  TextStyle(
-                                fontSize:
-                                    16,
-                                fontWeight:
-                                    FontWeight
-                                        .w700,
-                              ),
-                            ),
-                ),
+              PrimaryButton(
+                text: 'Riprova',
+                loading: retrying,
+                onPressed: onRetry,
               ),
-
-              const SizedBox(
-                height:
-                    7,
-              ),
-
-              // ==================================================
-              // LOGOUT MANUALE
-              // ==================================================
-
+              const SizedBox(height: 6),
               TextButton(
-                onPressed:
-                    retrying
-                        ? null
-                        : onLogout,
-                child:
-                    Text(
+                onPressed: retrying ? null : onLogout,
+                style: TextButton.styleFrom(
+                  foregroundColor: accentColorOf(context),
+                  minimumSize: const Size.fromHeight(48),
+                ),
+                child: const Text(
                   'Esci dall’account',
-                  style:
-                      TextStyle(
-                    color:
-                        isDark
-                            ? const Color(
-                                0xFFC7B0DB,
-                              )
-                            : const Color(
-                                0xFF705789,
-                              ),
-                    fontWeight:
-                        FontWeight
-                            .w600,
-                  ),
+                  style: TextStyle(fontSize: 16, fontWeight: FontWeight.w500),
                 ),
               ),
             ],

@@ -1,4 +1,3 @@
-
 import 'package:flutter/material.dart';
 import 'package:supabase_flutter/supabase_flutter.dart';
 
@@ -9,9 +8,7 @@ import 'package:supabase_flutter/supabase_flutter.dart';
 ///
 /// Non modifica le preferenze delle notifiche degli incarichi
 /// e non richiede autorizzazioni alle notifiche push.
-Future<bool> showAccountApprovalNotice(
-  BuildContext context,
-) async {
+Future<bool> showAccountApprovalNotice(BuildContext context) async {
   final response = await Supabase.instance.client.rpc(
     'remind_consume_account_approval_notice_v2',
   );
@@ -26,12 +23,12 @@ Future<bool> showAccountApprovalNotice(
 
   final notice = Map<String, dynamic>.from(response);
 
-  final title =
-      notice['title']?.toString() ?? 'Account approvato';
+  final title = notice['title']?.toString() ?? 'Account approvato';
 
-  final body = notice['body']?.toString() ??
+  final body =
+      notice['body']?.toString() ??
       'Il tuo account è stato approvato. '
-      'Ora puoi utilizzare Remind.';
+          'Ora puoi utilizzare Remind.';
 
   await showDialog<void>(
     context: context,
@@ -40,14 +37,9 @@ Future<bool> showAccountApprovalNotice(
       return AlertDialog(
         title: Row(
           children: [
-            const Icon(
-              Icons.check_circle_outline_rounded,
-              color: Colors.green,
-            ),
+            const Icon(Icons.check_circle_outline_rounded, color: Colors.green),
             const SizedBox(width: 9),
-            Expanded(
-              child: Text(title),
-            ),
+            Expanded(child: Text(title)),
           ],
         ),
         content: Text(body),
